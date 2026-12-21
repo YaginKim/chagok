@@ -18,7 +18,10 @@
         <div id="room-name"></div>
         <div id="room-status"><span id="rules-left"></span> · <span id="moves"></span></div>
       </div>
+      <div id="money-box">🪙 <span id="money">0원</span></div>
       <nav>
+        <button id="btn-exit" title="마을로 나가기">🚪<span>나가기</span></button>
+        <button id="btn-bag" title="보관함">🎒<span>보관함</span><b id="bag-count">0</b></button>
         <button id="btn-hint" title="힌트">💡<span>힌트</span></button>
         <button id="btn-undo" title="되돌리기 (Ctrl+Z)">↶<span>되돌리기</span></button>
         <button id="btn-rules" title="정리 목록">☰<span>목록</span></button>
@@ -50,7 +53,23 @@
     <div id="held">
       <div id="held-name"></div>
       <div id="held-help"></div>
+      <button id="btn-store">보관함에 넣기</button>
     </div>
+
+    <button id="near-prompt"></button>
+    <div id="world-help">방향키·WASD·화면 패드로 걷기 · 땅이나 건물을 눌러 이동 · A 또는 Space로 들어가기</div>
+
+    <section id="shop" class="panel">
+      <header><h3 id="shop-title"></h3><span id="shop-money"></span><button id="shop-close" aria-label="닫기">✕</button></header>
+      <p id="shop-greeting"></p>
+      <div id="shop-list" class="grid"></div>
+    </section>
+
+    <section id="bag" class="panel">
+      <header><h3>보관함</h3><button id="bag-close" aria-label="닫기">✕</button></header>
+      <p id="bag-help"></p>
+      <div id="bag-list" class="grid"></div>
+    </section>
 
     <div id="toast"></div>
     <div id="clean-ring"></div>
@@ -77,8 +96,9 @@
         <h2>모두 제자리에!</h2>
         <div id="clear-stars"></div>
         <div id="clear-detail"></div>
+        <div id="clear-reward"></div>
         <div class="buttons">
-          <button id="btn-keep">방 구경하기</button>
+          <button id="btn-keep">방 꾸미기</button>
           <button id="btn-again" class="primary">다시 하기</button>
         </div>
       </div>

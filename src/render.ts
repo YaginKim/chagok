@@ -19,7 +19,7 @@ const ZOOMS = [1, 1.5, 2, 2.5, 3, 4, 5, 6];
 const DEBUG_GRID = new URLSearchParams(location.search).has('grid');
 
 export class Renderer {
-  app = new Application();
+  app!: Application;
   world = new Container();
   things = new Container();
   overlay = new Container();
@@ -36,28 +36,42 @@ export class Renderer {
 
   constructor(private game: Game) {}
 
-  async init(parent: HTMLElement, defs: Record<string, ItemDef>, base: string) {
-    await this.app.init({ resizeTo: parent, background: '#2b2433', antialias: false, autoDensity: true, resolution: Math.min(window.devicePixelRatio, 2), roundPixels: true });
-    parent.appendChild(this.app.canvas);
+  private defs: Record<string, ItemDef> = {};
+  private base = '';
+  private loading = new Set<string>();
+
+  async init(app: Application, defs: Record<string, ItemDef>, base: string) {
+    this.app = app;
+    this.defs = defs;
+    this.base = base;
     this.bright.brightness(1.35, false);
     this.ghostBad.matrix = [1, 0.2, 0.2, 0, 0.25, 0, 0.4, 0, 0, 0, 0, 0, 0.4, 0, 0, 0, 0, 0, 0.75, 0];
     this.app.stage.addChild(this.world);
     this.world.addChild(this.things, this.overlay);
     this.overlay.addChild(this.cursor, this.ghost);
     this.things.sortableChildren = true;
+    this.world.visible = false;
 
     const ids = [...new Set(this.game.room.specs.map((s) => s.def))];
-    await Promise.all(ids.map(async (id) => {
-      const tex = await Assets.load<Texture>(`${base}sprites/${id}.png`);
-      tex.source.scaleMode = 'nearest';
-      const def = defs[id];
-      const w = tex.width, h = tex.height;
-      this.art.set(id, { tex, w, h, alpha: readAlpha(tex), ax: (w / 2 + def.ori[0]) / w, ay: (h / 2 + def.ori[1]) / h });
-    }));
-    this.fit();
+    await Promise.all(ids.map((id) => this.loadArt(id)));
     this.app.ticker.add(() => this.tick());
-    window.addEventListener('resize', () => requestAnimationFrame(() => this.fit()));
+    window.addEventListener('resize', () => requestAnimationFrame(() => this.world.visible && this.fit()));
   }
+
+  /** Load one item's art (purchased items arrive after start-up). */
+  async loadArt(id: string) {
+    if (this.art.has(id) || this.loading.has(id)) return;
+    this.loading.add(id);
+    const tex = await Assets.load<Texture>(`${this.base}sprites/${id}.png`);
+    tex.source.scaleMode = 'nearest';
+    const def = this.defs[id];
+    const w = tex.width, h = tex.height;
+    this.art.set(id, { tex, w, h, alpha: readAlpha(tex), ax: (w / 2 + def.ori[0]) / w, ay: (h / 2 + def.ori[1]) / h });
+    this.loading.delete(id);
+  }
+
+  get visible() { return this.world.visible; }
+  set visible(v: boolean) { this.world.visible = v; }
 
   // ---------- camera ----------
 
@@ -127,7 +141,8 @@ export class Renderer {
       const uid = (sp as Sprite & { uid?: number }).uid;
       const t = uid != null ? this.game.world.get(uid) : undefined;
       if (!t || t.spec.shell || !filter(t)) continue;
-      const art = this.art.get(t.def.id)!;
+      const art = this.art.get(t.def.id);
+      if (!art) continue;
       const local = sp.toLocal({ x: px, y: py });
       const tx = Math.floor(local.x + art.ax * art.w);
       const ty = Math.floor(local.y + art.ay * art.h);
@@ -140,7 +155,7 @@ export class Renderer {
   // ---------- drawing ----------
 
   private boundsOf(t: Thing) {
-    const art = this.art.get(t.def.id)!;
+    const art = this.art.get(t.def.id) ?? { w: 16, h: 16, ax: 0.5, ay: 0.5 };
     const [sx, sy] = toScreen(t.x, t.y, t.z);
     const left = t.flip ? sx - (1 - art.ax) * art.w : sx - art.ax * art.w;
     return { x: left, y: sy - art.ay * art.h, w: art.w, h: art.h };
@@ -150,7 +165,9 @@ export class Renderer {
     const w = this.game.world;
     const alive = new Set(w.things.map((t) => t.uid));
     for (const [uid, sp] of this.sprites) if (!alive.has(uid)) { sp.destroy(); this.sprites.delete(uid); }
-    for (const t of w.things) {
+    const drawn = w.things.filter((t) => this.art.has(t.def.id));
+    for (const t of w.things) if (!this.art.has(t.def.id)) void this.loadArt(t.def.id);
+    for (const t of drawn) {
       let sp = this.sprites.get(t.uid);
       const art = this.art.get(t.def.id)!;
       if (!sp) {
@@ -164,11 +181,12 @@ export class Renderer {
       const [x, y] = toScreen(t.x, t.y, t.z);
       sp.position.set(x, y);
     }
-    const order = depthOrder(w.things, (t) => this.boundsOf(t));
+    const order = depthOrder(drawn, (t) => this.boundsOf(t));
     order.forEach((t, i) => { this.sprites.get(t.uid)!.zIndex = i; });
   }
 
   private tick() {
+    if (!this.world.visible) return;
     this.sync();
     const now = performance.now();
     for (const [uid, sp] of this.sprites) {
@@ -182,9 +200,11 @@ export class Renderer {
     // things in front of the held item become see-through so the ghost stays visible
     const g = this.game;
     const held = g.held?.thing;
-    this.ghost.visible = !!held && !!g.target;
-    if (held && g.target) {
-      const art = this.art.get(held.def.id)!;
+    const heldArt = held ? this.art.get(held.def.id) : undefined;
+    if (held && !heldArt) void this.loadArt(held.def.id);
+    this.ghost.visible = !!heldArt && !!g.target;
+    if (held && heldArt && g.target) {
+      const art = heldArt;
       const p = g.target;
       this.ghost.texture = art.tex;
       this.ghost.anchor.set(art.ax, art.ay);
@@ -198,7 +218,8 @@ export class Renderer {
       for (const t of g.world.things) {
         if (t.spec.shell || t.def.clean) continue;
         const tb = boxOf(t);
-        if (behind(gb, tb) && overlap(gs, this.boundsOf(t))) this.sprites.get(t.uid)!.alpha = 0.35;
+        const sp = this.sprites.get(t.uid);
+        if (sp && behind(gb, tb) && overlap(gs, this.boundsOf(t))) sp.alpha = 0.35;
       }
     }
     this.drawCursor();
@@ -245,7 +266,7 @@ export class Renderer {
   }
 }
 
-function readAlpha(tex: Texture): Uint8ClampedArray {
+export function readAlpha(tex: Texture): Uint8ClampedArray {
   const src = tex.source.resource as CanvasImageSource;
   const w = tex.width, h = tex.height;
   const c = document.createElement('canvas');

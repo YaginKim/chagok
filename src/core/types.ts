@@ -38,6 +38,8 @@ export interface ThingSpec {
   box?: boolean;
   /** part of the room itself (floor and walls): never picked, drawn first */
   shell?: boolean;
+  /** bought in a shop: goes back to the bag instead of being lost */
+  bought?: boolean;
   /** use only these frames of the item data (by index) */
   frames?: number[];
 }
