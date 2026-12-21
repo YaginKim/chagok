@@ -1,6 +1,6 @@
 import { World, carriedPoses, sizeOf, type RuleState, type Snapshot } from './core/world';
 import type { ItemDef, Placement, Thing, ThingSpec } from './core/types';
-import type { RoomDef } from './rooms/bedroom';
+import type { RoomDef } from './rooms/room';
 import { eul, eun } from './josa';
 import type { Sfx } from './audio/sound';
 
@@ -35,6 +35,9 @@ type Events = {
   sfx: { name: Sfx };
 };
 
+/** how many specs each room has before purchased decorations are added */
+const baseCount = new WeakMap<RoomDef, number>();
+
 export class Game {
   world: World;
   rules: RuleState[] = [];
@@ -48,14 +51,33 @@ export class Game {
   hints = 0;
   cleared = false;
   private history: Snapshot[] = [];
-  private baseSpecs: number;
+  private baseSpecs = 0;
   private handlers: { [K in keyof Events]?: ((d: Events[K]) => void)[] } = {};
 
-  constructor(public room: RoomDef, defs: Record<string, ItemDef>) {
-    this.world = new World(room.specs, defs);
-    this.world.holes = room.holes;
-    this.baseSpecs = room.specs.length;
+  constructor(public room: RoomDef, private defs: Record<string, ItemDef>) {
+    this.world = this.build(room);
     this.reset();
+  }
+
+  private build(room: RoomDef): World {
+    this.room = room;
+    // purchased decorations are pushed onto room.specs; remember where the room's own list ends
+    if (!baseCount.has(room)) baseCount.set(room, room.specs.length);
+    this.baseSpecs = baseCount.get(room)!;
+    room.specs.length = this.baseSpecs;
+    const w = new World(room.specs, this.defs);
+    w.holes = room.holes;
+    return w;
+  }
+
+  /** Walk into another room: its things as they start (load its save after this). */
+  setRoom(room: RoomDef) {
+    this.world = this.build(room);
+    this.flip = false;
+    this.level = 0;
+    const [si, , , fz] = room.start[0];
+    this.cursor = { x: 8, y: 8, z: fz + (this.defs[room.specs[si].def].frames[0]?.pos[2] ?? 0) };
+    this.start();
   }
 
   on<K extends keyof Events>(k: K, f: (d: Events[K]) => void) {
@@ -70,6 +92,10 @@ export class Game {
     // purchased decorations go back to the bag; the room starts over
     for (const t of this.world.things) if (t.spec.bought) this.emit('bag', { def: t.def.id });
     if (this.held?.thing.spec.bought) this.emit('bag', { def: this.held.thing.def.id });
+    this.start();
+  }
+
+  private start() {
     this.room.specs.length = this.baseSpecs;
     this.world.carried = [];
     this.world.things = [];

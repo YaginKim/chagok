@@ -2,7 +2,13 @@
 // Grid units are the same cells as inside rooms; buildings' footprints are measured
 // from their art at load time, so only the back corner position is given here.
 
-export type BuildingKind = 'room' | 'shop' | 'soon';
+export type BuildingKind = 'room' | 'rooms' | 'shop' | 'soon';
+
+/** One room inside a building with several; no room id means it is not built yet. */
+export interface RoomChoice {
+  name: string;
+  room?: string;
+}
 
 export interface BuildingSpec {
   key: string;
@@ -17,6 +23,8 @@ export interface BuildingSpec {
   /** where along that face (0..1) */
   doorAt?: number;
   room?: string;
+  /** 'rooms': a building like the school, where the player picks which room to go into */
+  rooms?: RoomChoice[];
   shop?: 'furniture' | 'books' | 'grocery';
 }
 
@@ -32,14 +40,23 @@ export interface Road {
 
 export const TOWN_SIZE = 200;
 
+/** Can the player go inside yet (at least one of its rooms is built)? */
+export function isBuilt(b: BuildingSpec): boolean {
+  if (b.kind === 'soon') return false;
+  if (b.kind === 'rooms') return (b.rooms ?? []).some((r) => r.room);
+  return true;
+}
+
 export const buildings: BuildingSpec[] = [
   { key: 'home', def: '10475', name: '우리 집', kind: 'room', room: 'home-bedroom', x: 84, y: 84, door: 'y', doorAt: 0.45 },
   { key: 'friend', def: '13377', name: '친구 집', kind: 'soon', x: 68, y: 84, door: 'y' },
   { key: 'furniture', def: '20079', name: '가구점', kind: 'shop', shop: 'furniture', x: 106, y: 84, door: 'y' },
   { key: 'grocery', def: '30050', name: '식료품점', kind: 'shop', shop: 'grocery', x: 86, y: 108, door: 'x' },
   { key: 'books', def: '30296', name: '서점', kind: 'shop', shop: 'books', x: 56, y: 52, door: 'x', doorAt: 0.55 },
-  { key: 'restaurant', def: '30275', name: '음식점', kind: 'soon', x: 112, y: 62, door: 'x' },
-  { key: 'school', def: '10001', name: '학교', kind: 'soon', x: 8, y: 30, door: 'x' },
+  { key: 'restaurant', def: '30275', name: '음식점', kind: 'rooms', rooms: [{ name: '중식당' }, { name: '레스토랑' }, { name: '한식 뷔페' }], x: 112, y: 62, door: 'x' },
+  {
+    key: 'school', def: '10001', name: '학교', kind: 'rooms',
+    rooms: [{ name: '교실', room: 'school-classroom' }, { name: '도서실' }, { name: '과학실' }, { name: '강당' }, { name: '급식실' }, { name: '가사실' }], x: 8, y: 30, door: 'x' },
   { key: 'workshop', def: '30078', name: '작업장', kind: 'soon', x: 126, y: 108, door: 'x' },
   { key: 'museum', def: '10415', name: '박물관', kind: 'soon', x: 120, y: 12, door: 'x' },
 ];

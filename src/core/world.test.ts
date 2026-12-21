@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import { Game } from '../game';
 import { bedroom } from '../rooms/bedroom';
+import { classroom } from '../rooms/classroom';
 import type { ItemDef, Thing } from './types';
 
 const path = 'public/licensed/items.json';
@@ -198,5 +199,56 @@ describe.skipIf(!hasArt || !defs['31204'])('turning', () => {
     g2.load(JSON.parse(JSON.stringify(g.saveData())));
     expect(g2.world.things.find((t) => t.uid === lamp.uid)!.def.id).toBe(back);
     expect(g2.rules.find((r) => r.rule.id === 'study')).toBeTruthy();
+  });
+});
+
+describe.skipIf(!hasArt || !defs['60400'])('classroom', () => {
+  const where: Record<string, string> = { 책: '책장', 학용품: '책상', 지구본: '교탁', 책가방: '사물함', 공: '바구니', 쓰레기: '쓰레기통', 벽걸이: '*wall' };
+
+  it('starts with every rule open and nothing overlapping', () => {
+    const g = new Game(classroom, defs);
+    expect(g.rules.every((r) => !r.ok)).toBe(true);
+    expect(g.world.things.length).toBe(classroom.start.length);
+    // every thing in the start list sits where the rules of placement allow
+    for (const t of g.world.things.filter((t) => !t.spec.shell)) {
+      const rest = g.world.restingOn(t);
+      expect(rest, `${t.spec.name} at ${t.x},${t.y},${t.z}`).not.toBeNull();
+    }
+  });
+
+  it('can be tidied completely', () => {
+    const g = new Game(classroom, defs);
+    let clear = 0;
+    g.on('clear', () => clear++);
+    for (let i = 0; i < 10; i++) {
+      const box = g.world.things.find((t) => t.spec.box);
+      if (!box) break;
+      g.use(box);
+      const held = g.held!.thing;
+      const tag = Object.keys(where).find((k) => held.spec.tags.includes(k))!;
+      expect(placeHeldOnto(g, where[tag]), `${held.spec.name} → ${where[tag]}`).toBe(true);
+    }
+    for (const [tag, target] of Object.entries(where)) {
+      if (target === '*wall') continue;
+      for (const t of g.world.things.filter((t) => t.spec.tags.includes(tag))) {
+        if (g.world.restsOnTag(t, target)) continue;
+        expect(moveOnto(g, t, target), `${t.spec.name} → ${target}`).toBe(true);
+      }
+    }
+    for (const d of g.world.things.filter((t) => t.def.clean)) g.clean(d);
+    expect(g.rules.filter((r) => !r.ok).map((r) => r.rule.title)).toEqual([]);
+    expect(clear).toBe(1);
+  });
+
+  it('switching rooms keeps each room to its own things', () => {
+    const g = new Game(bedroom, defs);
+    const bedroomCount = g.world.things.length;
+    g.setRoom(classroom);
+    expect(g.room.id).toBe('school-classroom');
+    expect(g.world.things.length).toBe(classroom.start.length);
+    expect(g.rules.map((r) => r.rule.id)).toContain('globe');
+    g.setRoom(bedroom);
+    expect(g.world.things.length).toBe(bedroomCount);
+    expect(bedroom.specs.length).toBe(32);
   });
 });

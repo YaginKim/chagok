@@ -55,10 +55,22 @@ export class Renderer {
     this.things.sortableChildren = true;
     this.world.visible = false;
 
-    const ids = [...new Set(this.game.room.specs.map((s) => s.def))];
-    await Promise.all(ids.map((id) => this.loadArt(id)));
+    await this.useRoom();
     this.app.ticker.add(() => this.tick());
     window.addEventListener('resize', () => requestAnimationFrame(() => this.world.visible && this.fit()));
+  }
+
+  /** The game moved to another room: forget the old room's sprites and load the new one's art. */
+  async useRoom() {
+    for (const sp of this.sprites.values()) sp.destroy();
+    this.sprites.clear();
+    for (const f of this.fronts.values()) { f.sprite.destroy(); f.mask.destroy(); }
+    this.fronts.clear();
+    this.blink.clear();
+    this.glow.clear();
+    this.hover = null;
+    const ids = [...new Set(this.game.room.specs.map((s) => s.def))];
+    await Promise.all(ids.map((id) => this.loadArt(id)));
   }
 
   /** Load one item's art (purchased items arrive after start-up). */

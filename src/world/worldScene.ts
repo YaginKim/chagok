@@ -1,7 +1,7 @@
 import { Application, Assets, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { floorPoint, toScreen } from '../core/iso';
 import { readAlpha } from '../render';
-import { START, TOWN_SIZE, buildings, decor, roads, type BuildingSpec } from './town';
+import { START, TOWN_SIZE, buildings, decor, isBuilt, roads, type BuildingSpec } from './town';
 
 interface Art { tex: Texture; w: number; h: number; alpha: Uint8ClampedArray; L: number; R: number; B: number; bottom: number }
 interface Box { x0: number; y0: number; x1: number; y1: number; z1: number }
@@ -322,15 +322,15 @@ export class WorldScene {
     const top = o.sprite.y - o.sprite.anchor.y * o.art.h;
     const cx = o.sprite.x - o.sprite.anchor.x * o.art.w + o.art.w / 2;
     const text = new Text({
-      text: b.kind === 'soon' ? `${b.name} · 준비 중` : b.name,
-      style: { fontFamily: 'Jua, Gowun Dodum, sans-serif', fontSize: 9, fill: b.kind === 'soon' ? '#e7dcc8' : '#fff6e5', stroke: { color: '#4a3426', width: 3 } },
+      text: isBuilt(b) ? b.name : `${b.name} · 준비 중`,
+      style: { fontFamily: 'Jua, Gowun Dodum, sans-serif', fontSize: 9, fill: isBuilt(b) ? '#fff6e5' : '#e7dcc8', stroke: { color: '#4a3426', width: 3 } },
       resolution: 6,
     });
     text.anchor.set(0.5, 1);
     text.position.set(Math.round(cx), Math.round(top - 2));
     const door = this.doorOf(b);
     const [dx, dy] = toScreen(door.x, door.y, 0);
-    const pin = new Graphics().poly([dx - 4, dy - 12, dx + 4, dy - 12, dx, dy - 6]).fill({ color: b.kind === 'soon' ? 0xb7ad9e : 0xf3b33d }).stroke({ width: 1, color: 0x4a3426 });
+    const pin = new Graphics().poly([dx - 4, dy - 12, dx + 4, dy - 12, dx, dy - 6]).fill({ color: isBuilt(b) ? 0xf3b33d : 0xb7ad9e }).stroke({ width: 1, color: 0x4a3426 });
     this.overlay.addChild(pin, text);
   }
 

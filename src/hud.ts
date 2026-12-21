@@ -1,7 +1,7 @@
 // Screen parts shared by the town and rooms: money, shop, bag, the "들어가기" prompt.
 import { shops, wareName, type Shop } from './world/shops';
 import { saveGlobal, type GlobalState } from './world/state';
-import type { BuildingSpec } from './world/town';
+import type { BuildingSpec, RoomChoice } from './world/town';
 import { eul, eun } from './josa';
 import type { Sfx } from './audio/sound';
 
@@ -24,6 +24,8 @@ export class Hud {
   onTakeFromBag: (def: string) => void = () => {};
   onEnterNear: () => void = () => {};
   onExit: () => void = () => {};
+  /** a built room was picked in a building with several rooms */
+  onPickRoom: (b: BuildingSpec, room: string) => void = () => {};
   sfx: (name: Sfx) => void = () => {};
 
   constructor(private g: GlobalState, private toast: (text: string, kind?: 'good' | 'info' | 'warn') => void) {
@@ -34,12 +36,27 @@ export class Hud {
     $('#near-prompt').onclick = () => this.onEnterNear();
     $('#soon-ok').onclick = () => this.closeSoon();
     $('#soon').onclick = (e) => { if (e.target === $('#soon')) this.closeSoon(); };
+    $('#rooms-close').onclick = () => this.closeRooms();
+    $('#rooms').onclick = (e) => { if (e.target === $('#rooms')) this.closeRooms(); };
     window.addEventListener('keydown', (e) => {
       if (this.soonOpen && ['Escape', 'Space', 'Enter', 'KeyE'].includes(e.code)) {
         // the key that closes the popup must not reopen it
         e.preventDefault();
         e.stopImmediatePropagation();
         this.closeSoon();
+        return;
+      }
+      if (this.roomsOpen) {
+        // the town must not walk behind the picker; the focused button still gets Enter/Space
+        e.stopImmediatePropagation();
+        if (e.code === 'Escape') this.closeRooms();
+        const step = { ArrowUp: -2, ArrowLeft: -1, ArrowDown: 2, ArrowRight: 1, KeyW: -2, KeyA: -1, KeyS: 2, KeyD: 1 }[e.code];
+        if (step) {
+          e.preventDefault();
+          const all = [...document.querySelectorAll<HTMLButtonElement>('#rooms-list button, #rooms-close')];
+          const i = all.indexOf(document.activeElement as HTMLButtonElement);
+          all[Math.max(0, Math.min(all.length - 1, i < 0 ? 0 : i + step))].focus();
+        }
         return;
       }
       if (e.code === 'Escape') { this.closeShop(); this.closeBag(); }
@@ -54,6 +71,7 @@ export class Hud {
     $('#room-name').textContent = title;
     this.closeShop();
     this.closeBag();
+    this.closeRooms();
     this.setNear(null);
   }
 
@@ -105,6 +123,42 @@ export class Hud {
 
   closeSoon() {
     $('#soon').classList.remove('open');
+    if (this.roomsOpen) document.querySelector<HTMLButtonElement>('#rooms-list button')?.focus();
+  }
+
+  // ---------- buildings with several rooms (school, restaurants) ----------
+
+  get roomsOpen() { return $('#rooms').classList.contains('open'); }
+  /** any popup that takes the pad and keys away from the town */
+  get modalOpen() { return this.soonOpen || this.roomsOpen; }
+
+  openRooms(b: BuildingSpec) {
+    $('#rooms-title').textContent = b.name;
+    const list = $('#rooms-list');
+    list.innerHTML = '';
+    for (const c of b.rooms ?? []) list.appendChild(this.roomButton(b, c));
+    $('#rooms').classList.add('open');
+    this.sfx('door');
+    list.querySelector<HTMLButtonElement>('button')?.focus();
+  }
+
+  private roomButton(b: BuildingSpec, c: RoomChoice) {
+    const btn = document.createElement('button');
+    const done = c.room && this.g.rewarded[c.room];
+    btn.className = c.room ? 'open' : 'soon';
+    btn.innerHTML = `<span></span><small></small>`;
+    btn.querySelector('span')!.textContent = c.name;
+    btn.querySelector('small')!.textContent = !c.room ? '준비 중' : done ? '정리 완료 ✓' : '정리하러 가기';
+    btn.onclick = () => {
+      if (!c.room) return this.showSoon(c.name);
+      this.closeRooms();
+      this.onPickRoom(b, c.room);
+    };
+    return btn;
+  }
+
+  closeRooms() {
+    $('#rooms').classList.remove('open');
   }
 
   // ---------- shop ----------
