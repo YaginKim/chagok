@@ -154,15 +154,20 @@ export class Sound {
 
   // ---------- effects ----------
 
-  sfx(name: Sfx) {
-    if (!this.prefs.sfx.on || !this.ctx) return;
+  /**
+   * Play an effect. preview (admin page) plays it even when the player has turned
+   * effects off, so the teacher can always hear what they are choosing.
+   */
+  sfx(name: Sfx, preview = false) {
+    if ((!this.prefs.sfx.on && !preview) || !this.ctx) return;
+    const vol = this.prefs.sfx.on ? this.prefs.sfx.vol : 0.8;
     const id = this.config?.sfx[name];
     const t = id ? this.tracks.get(id) : undefined;
-    if (t) void this.playBuffer(t);
-    else this.synth(name);
+    if (t) void this.playBuffer(t, vol);
+    else this.synth(name, vol);
   }
 
-  private async playBuffer(t: Track) {
+  private async playBuffer(t: Track, vol: number) {
     const ctx = this.ctx!;
     let p = this.buffers.get(t.id);
     if (!p) {
@@ -173,18 +178,18 @@ export class Sound {
     if (!buf) return;
     const src = ctx.createBufferSource();
     const gain = ctx.createGain();
-    gain.gain.value = this.prefs.sfx.vol;
+    gain.gain.value = vol;
     src.buffer = buf;
     src.connect(gain).connect(ctx.destination);
     src.start();
   }
 
   /** Small built-in sounds made on the fly, used until the admin picks recorded ones. */
-  private synth(name: Sfx) {
+  private synth(name: Sfx, vol: number) {
     const ctx = this.ctx!;
     const now = ctx.currentTime;
     const out = ctx.createGain();
-    out.gain.value = this.prefs.sfx.vol * 0.35;
+    out.gain.value = vol * 0.35;
     out.connect(ctx.destination);
     const tone = (freq: number, at: number, len: number, type: OscillatorType = 'triangle', slide = 0) => {
       const o = ctx.createOscillator();

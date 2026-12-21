@@ -218,7 +218,7 @@ export class Admin {
     const saved = this.sound.config.sfx[k];
     this.sound.config.sfx[k] = this.draft.sfx[k] ?? null;
     this.sound.unlock();
-    this.sound.sfx(k);
+    this.sound.sfx(k, true);
     this.sound.config.sfx[k] = saved;
   }
 
