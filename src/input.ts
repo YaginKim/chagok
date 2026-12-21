@@ -16,6 +16,8 @@ export class Input {
   private pinch: { d: number; cx: number; cy: number } | null = null;
   private cleaning: { thing: Thing; until: number } | null = null;
   onCleanProgress: (p: number | null, x: number, y: number) => void = () => {};
+  /** off while another scene (the town) owns the screen */
+  enabled = false;
 
   constructor(private game: Game, private r: Renderer, private canvas: HTMLCanvasElement) {
     canvas.addEventListener('pointerdown', (e) => this.pointerDown(e));
@@ -24,12 +26,13 @@ export class Input {
     window.addEventListener('pointercancel', (e) => this.pointerUp(e, true));
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => {
+      if (!this.enabled) return;
       e.preventDefault();
       const rect = canvas.getBoundingClientRect();
       this.r.zoomBy(e.deltaY < 0 ? 1 : -1, e.clientX - rect.left, e.clientY - rect.top);
     }, { passive: false });
     window.addEventListener('keydown', (e) => this.key(e));
-    window.addEventListener('keyup', (e) => { if (e.code === 'KeyE') this.stopClean(); });
+    window.addEventListener('keyup', (e) => { if (this.enabled && e.code === 'KeyE') this.stopClean(); });
   }
 
   private local(e: PointerEvent): [number, number] {
@@ -38,6 +41,7 @@ export class Input {
   }
 
   private pointerDown(e: PointerEvent) {
+    if (!this.enabled) return;
     const [x, y] = this.local(e);
     try { this.canvas.setPointerCapture(e.pointerId); } catch { /* synthetic or already released pointer */ }
     this.pointers.set(e.pointerId, { x, y });
@@ -58,6 +62,7 @@ export class Input {
   }
 
   private pointerMove(e: PointerEvent) {
+    if (!this.enabled) return;
     const [x, y] = this.local(e);
     const prev = this.pointers.get(e.pointerId);
     if (prev) this.pointers.set(e.pointerId, { x, y });
@@ -103,6 +108,7 @@ export class Input {
   }
 
   private pointerUp(e: PointerEvent, cancelled = false) {
+    if (!this.enabled) { this.pointers.delete(e.pointerId); return; }
     this.pointers.delete(e.pointerId);
     if (this.pointers.size < 2) this.pinch = null;
     const d = this.down;
@@ -212,6 +218,7 @@ export class Input {
   }
 
   private key(e: KeyboardEvent) {
+    if (!this.enabled) return;
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
     const map: Record<string, Parameters<Input['action']>[0]> = {
       ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',

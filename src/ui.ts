@@ -8,9 +8,10 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as
 export class UI {
   private toastTimer: number | undefined;
 
-  constructor(private game: Game, private input: Input, r: Renderer, onReset: () => void) {
+  constructor(private game: Game, input: Input, r: Renderer, onReset: () => void, private pad: (a: string) => void) {
     $('#room-name').textContent = `${game.room.place} · ${game.room.title}`;
     $('#btn-hint').onclick = () => game.hint();
+    $('#btn-store').onclick = () => game.storeHeld();
     $('#btn-undo').onclick = () => game.undo();
     $('#btn-rules').onclick = () => $('#rules').classList.toggle('collapsed');
     $('#btn-settings').onclick = () => $('#settings').classList.toggle('open');
@@ -51,7 +52,7 @@ export class UI {
     const hold = new Map<string, number>();
     document.querySelectorAll<HTMLButtonElement>('#pad [data-a]').forEach((b) => {
       const a = b.dataset.a as Parameters<Input['action']>[0];
-      const fire = () => { this.input.action(a); navigator.vibrate?.(8); };
+      const fire = () => { this.pad(a); navigator.vibrate?.(8); };
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         b.classList.add('down');
@@ -64,7 +65,7 @@ export class UI {
       const up = () => {
         b.classList.remove('down');
         window.clearTimeout(hold.get(a));
-        if (a === 'interact') this.input.action('interactUp');
+        if (a === 'interact') this.pad('interactUp');
       };
       b.addEventListener('pointerup', up);
       b.addEventListener('pointerleave', up);
@@ -90,6 +91,7 @@ export class UI {
     if (g.held) {
       held.classList.add('show');
       $('#held-name').textContent = g.held.thing.spec.name;
+      $('#btn-store').style.display = g.held.thing.spec.bought ? '' : 'none';
       $('#held-help').textContent = g.mode === 'keys'
         ? '방향키로 옮기고 A로 놓기 · 회전 · 높이로 선반 고르기 · B로 취소'
         : '놓을 곳을 누르세요 · R 또는 회전 버튼 · 오른쪽 클릭으로 취소';

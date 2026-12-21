@@ -1,32 +1,49 @@
 # 차곡차곡
 
-집·학교·작업장의 어질러진 공간을 물건을 제자리에 놓으며 정리하는 2.5D 아이소메트릭 퍼즐 웹게임입니다.
+마을을 걸어 다니다 집·학교·작업장 같은 건물에 들어가, 어질러진 방의 물건을 제자리에 놓으며 정리하는 2.5D 아이소메트릭 웹게임입니다.
 링크만 열면 설치 없이 PC와 태블릿 브라우저에서 플레이할 수 있습니다.
 
 - 설계 문서: https://claude.ai/artifact/Y9EUeKheLjDi26Z3n2LNSH
-- 기술: TypeScript, PixiJS, Vite (예정)
-- 배포: GitHub Pages
+- 기술: TypeScript, PixiJS 8, Vite
+- 배포: itch.io 비공개(Restricted) 페이지, 비밀번호 보호 (수업용)
 
-## 폴더 구조 (예정)
+## 지금 할 수 있는 것
+
+- **마을:** 방향키·WASD·화면 패드로 걷거나, 땅이나 건물을 눌러 그곳까지 걸어갑니다. 문 앞에서 A(Space)를 누르면 들어갑니다.
+- **우리 집 · 침실:** 정리 퍼즐. 정리 목록 7개를 다 맞추면 별점과 보상 돈을 받습니다.
+- **가구점·서점·식료품점:** 돈으로 물건을 사면 보관함에 들어가고, 방에서 꺼내 마음대로 놓을 수 있습니다.
+- 학교·박물관·음식점·작업장·친구 집은 아직 준비 중입니다.
+
+## 개발
+
+```
+npm install
+python scripts/extract-items.py "<원작 에셋 폴더>" <item id ...>   # public/licensed/ 채우기
+npm run dev      # http://localhost:5173
+npm test         # 핵심 로직 테스트
+npm run build    # dist/
+```
+
+itch.io 업로드는 butler로 합니다: `butler push dist yagin910/chagok:html5`
+
+## 폴더 구조
 
 ```
 src/
-  core/      격자·면, 배치 판정, 규칙 판정, 조작 기록 (화면 코드 없음)
-  render/    PixiJS 그리기, 깊이 정렬, 카메라
-  input/     마우스·키보드, 터치, 가상 패드 → 동작
-  ui/        HTML 패널 (규칙 목록, 힌트, 보관함, 설정)
-  save/      IndexedDB 저장·불러오기
-data/
-  items/     물건 정의 JSON
-  rooms/     방 정의 JSON (배치와 규칙 포함)
-public/assets/
-  rooms/<방 id>/   게임에 쓰는 WebP 스프라이트 시트 (일반 git)
-art-source/        원본 그림·사운드 (Git LFS)
+  core/      격자·면, 배치 판정, 규칙 판정, 저장 스냅샷 (화면 코드 없음)
+  rooms/     방 정의 (물건 배치와 정리 규칙)
+  world/     마을 지도, 마을 화면, 상점 목록, 전체 진행 상태
+  render.ts  방 그리기 (깊이 정렬, 미리보기, 강조)
+  input.ts   방 조작: 마우스·키보드·터치·화면 패드
+  ui.ts      방 화면 UI, hud.ts 돈·상점·보관함
+public/
+  logo.svg   제목 로고 (제목 폰트를 외곽선으로 만든 그림)
+  licensed/  원작 그림과 물건 데이터 (git 제외, 수업용 허락)
 ```
 
 ## 에셋 관리 규칙
 
-- 브라우저가 불러오는 에셋(`public/assets/`)은 일반 git으로 올립니다. GitHub Pages는 LFS 파일을 실제 파일로 내보내지 않기 때문입니다.
+- 원작 Whisper of the House의 그림·데이터는 개발사 허락에 따라 **수업용으로만** 씁니다. `public/licensed/`는 git에서 제외되고, 비공개 itch.io 페이지로만 배포합니다. 자세한 내용은 `ASSET_PERMISSION.md`.
 - 원본 작업 파일(PSD, Aseprite, WAV 등)은 `art-source/`에 두고 Git LFS로 관리합니다.
 
 ## 폰트

@@ -25,19 +25,19 @@ export async function load<T>(key: string): Promise<T | null> {
   }
 }
 
-let timer: number | undefined;
+const timers = new Map<string, number>();
 
-/** Debounced write so a burst of moves becomes one save. */
+/** Debounced write (per key) so a burst of moves becomes one save. */
 export function save(key: string, value: unknown) {
-  window.clearTimeout(timer);
-  timer = window.setTimeout(async () => {
+  window.clearTimeout(timers.get(key));
+  timers.set(key, window.setTimeout(async () => {
     try {
       const db = await open();
       db.transaction(STORE, 'readwrite').objectStore(STORE).put(value, key);
     } catch {
       /* private mode or storage blocked: play on without saving */
     }
-  }, 400);
+  }, 400));
 }
 
 export async function clear(key: string) {

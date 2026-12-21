@@ -87,7 +87,9 @@ function placeHeldOnto(g: Game, targetTag: string): boolean {
   const h = g.held!.thing;
   for (const s of g.world.surfaces([h])) {
     const owner = g.world.get(s.owner)!;
-    const okOwner = targetTag === '*wall' ? owner.spec.tags.includes('벽') && s.plane !== 'floor' : owner.spec.tags.includes(targetTag) || g.world.restsOnTag(owner, targetTag);
+    const okOwner = targetTag === '*floor' ? !!owner.spec.shell && s.plane === 'floor'
+      : targetTag === '*wall' ? owner.spec.tags.includes('벽') && s.plane !== 'floor'
+      : owner.spec.tags.includes(targetTag) || g.world.restsOnTag(owner, targetTag);
     if (!okOwner) continue;
     for (let x = s.x0; x <= Math.max(s.x0, s.x1); x++)
       for (let y = s.y0; y <= Math.max(s.y0, s.y1); y++)
@@ -99,3 +101,40 @@ function placeHeldOnto(g: Game, targetTag: string): boolean {
   }
   return false;
 }
+
+describe.skipIf(!hasArt || !defs['10195'])('bag', () => {
+  it('a bought item can be placed, undone back to the bag, and stored', () => {
+    const g = new Game(bedroom, defs);
+    const back: string[] = [];
+    g.on('bag', ({ def }) => back.push(def));
+    g.takeFromBag('10195', '원목 4단 서랍장');
+    expect(g.held?.thing.spec.bought).toBe(true);
+    expect(placeHeldOnto(g, '*floor')).toBe(true);
+    const placed = g.world.things.find((t) => t.def.id === '10195')!;
+    expect(placed).toBeTruthy();
+    g.undo();
+    expect(g.world.things.some((t) => t.def.id === '10195')).toBe(false);
+    expect(back).toEqual(['10195']);
+    // cancel also returns it
+    g.takeFromBag('10195', '원목 4단 서랍장');
+    g.cancel();
+    expect(back).toEqual(['10195', '10195']);
+    // stored after being placed
+    g.takeFromBag('10195', '원목 4단 서랍장');
+    expect(placeHeldOnto(g, '*floor')).toBe(true);
+    g.use(g.world.things.find((t) => t.def.id === '10195')!);
+    g.storeHeld();
+    expect(back).toEqual(['10195', '10195', '10195']);
+    expect(g.world.things.some((t) => t.def.id === '10195')).toBe(false);
+  });
+
+  it('purchased specs survive a save and load', () => {
+    const g = new Game(bedroom, defs);
+    g.takeFromBag('10195', '원목 4단 서랍장');
+    expect(placeHeldOnto(g, '*floor')).toBe(true);
+    const data = g.saveData();
+    const g2 = new Game(bedroom, defs);
+    g2.load(JSON.parse(JSON.stringify(data)));
+    expect(g2.world.things.find((t) => t.def.id === '10195')?.spec.bought).toBe(true);
+  });
+});

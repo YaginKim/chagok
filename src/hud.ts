@@ -1,0 +1,165 @@
+// Screen parts shared by the town and rooms: money, shop, bag, the "들어가기" prompt.
+import { shops, wareName, type Shop } from './world/shops';
+import { saveGlobal, type GlobalState } from './world/state';
+import type { BuildingSpec } from './world/town';
+import { eul } from './josa';
+
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
+const ART = 'licensed/sprites/';
+
+/** Show pixel art as big as fits the card, in whole or half steps. */
+function fitImage(img: HTMLImageElement, src: string) {
+  img.onload = () => {
+    const fit = Math.min(104 / img.naturalWidth, 80 / img.naturalHeight);
+    const s = fit >= 1 ? Math.min(3, Math.floor(fit)) : Math.max(0.25, Math.floor(fit * 4) / 4);
+    img.style.width = `${img.naturalWidth * s}px`;
+  };
+  img.src = src;
+}
+
+export class Hud {
+  scene: 'world' | 'room' = 'world';
+  /** room mode: what to do when an item in the bag is chosen */
+  onTakeFromBag: (def: string) => void = () => {};
+  onEnterNear: () => void = () => {};
+  onExit: () => void = () => {};
+
+  constructor(private g: GlobalState, private toast: (text: string, kind?: 'good' | 'info' | 'warn') => void) {
+    $('#btn-bag').onclick = () => this.toggleBag();
+    $('#btn-exit').onclick = () => this.onExit();
+    $('#bag-close').onclick = () => this.closeBag();
+    $('#shop-close').onclick = () => this.closeShop();
+    $('#near-prompt').onclick = () => this.onEnterNear();
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Escape') { this.closeShop(); this.closeBag(); }
+    });
+    this.updateMoney();
+  }
+
+  setScene(s: 'world' | 'room', title: string) {
+    this.scene = s;
+    document.body.classList.toggle('scene-world', s === 'world');
+    document.body.classList.toggle('scene-room', s === 'room');
+    $('#room-name').textContent = title;
+    this.closeShop();
+    this.closeBag();
+    this.setNear(null);
+  }
+
+  updateMoney() {
+    const m = `${this.g.money.toLocaleString('ko-KR')}원`;
+    $('#money').textContent = m;
+    $('#shop-money').textContent = `가진 돈 ${m}`;
+    $('#bag-count').textContent = String(this.g.inventory.length);
+  }
+
+  addMoney(n: number) {
+    this.g.money += n;
+    this.updateMoney();
+    saveGlobal(this.g);
+  }
+
+  addToBag(def: string) {
+    this.g.inventory.push(def);
+    this.updateMoney();
+    saveGlobal(this.g);
+  }
+
+  removeFromBag(def: string): boolean {
+    const i = this.g.inventory.indexOf(def);
+    if (i < 0) return false;
+    this.g.inventory.splice(i, 1);
+    this.updateMoney();
+    saveGlobal(this.g);
+    return true;
+  }
+
+  setNear(b: BuildingSpec | null) {
+    const el = $('#near-prompt');
+    if (!b || this.scene !== 'world') { el.classList.remove('show'); return; }
+    el.textContent = b.kind === 'soon' ? `${b.name} · 아직 준비 중이에요` : `A · ${b.name} 들어가기`;
+    el.classList.toggle('soon', b.kind === 'soon');
+    el.classList.add('show');
+  }
+
+  // ---------- shop ----------
+
+  get shopOpen() { return $('#shop').classList.contains('open'); }
+
+  openShop(id: Shop['id']) {
+    const shop = shops[id];
+    $('#shop-title').textContent = shop.title;
+    $('#shop-greeting').textContent = shop.greeting;
+    const list = $('#shop-list');
+    list.innerHTML = '';
+    for (const w of shop.wares) {
+      const card = document.createElement('div');
+      card.className = 'ware';
+      card.innerHTML = `<div class="pic"><img alt="" /></div><div class="name"></div><button class="buy"></button>`;
+      fitImage(card.querySelector('img')!, `${ART}${w.def}.png`);
+      card.querySelector('.name')!.textContent = w.name;
+      const btn = card.querySelector('button')!;
+      btn.textContent = `${w.price}원`;
+      btn.onclick = () => {
+        if (this.g.money < w.price) return this.toast(`돈이 ${w.price - this.g.money}원 모자라요. 방을 정리하면 돈을 받아요!`, 'warn');
+        this.g.money -= w.price;
+        this.addToBag(w.def);
+        this.toast(`${eul(w.name)} 샀어요! 보관함에 들어갔어요.`, 'good');
+        this.refreshShopButtons(shop);
+        navigator.vibrate?.(15);
+      };
+      (btn as HTMLButtonElement & { price?: number }).price = w.price;
+      list.appendChild(card);
+    }
+    this.refreshShopButtons(shop);
+    $('#shop').classList.add('open');
+    this.closeBag();
+  }
+
+  private refreshShopButtons(shop: Shop) {
+    this.updateMoney();
+    const buttons = [...document.querySelectorAll<HTMLButtonElement>('#shop-list .buy')];
+    buttons.forEach((b, i) => b.classList.toggle('poor', this.g.money < shop.wares[i].price));
+  }
+
+  closeShop() {
+    $('#shop').classList.remove('open');
+  }
+
+  // ---------- bag ----------
+
+  toggleBag() {
+    if ($('#bag').classList.contains('open')) this.closeBag();
+    else this.openBag();
+  }
+
+  openBag() {
+    this.closeShop();
+    const list = $('#bag-list');
+    list.innerHTML = '';
+    const counts = new Map<string, number>();
+    for (const d of this.g.inventory) counts.set(d, (counts.get(d) ?? 0) + 1);
+    $('#bag-help').textContent = counts.size === 0
+      ? '보관함이 비어 있어요. 마을의 상점에서 물건을 사 보세요.'
+      : this.scene === 'room' ? '꺼낼 물건을 누른 뒤, 방에서 놓을 곳을 누르세요.' : '방에 들어가면 꺼내서 꾸밀 수 있어요.';
+    for (const [def, n] of counts) {
+      const card = document.createElement('button');
+      card.className = 'ware bag-item';
+      card.innerHTML = `<div class="pic"><img alt="" /></div><div class="name"></div>`;
+      fitImage(card.querySelector('img')!, `${ART}${def}.png`);
+      card.querySelector('.name')!.textContent = n > 1 ? `${wareName(def)} ×${n}` : wareName(def);
+      card.disabled = this.scene !== 'room';
+      card.onclick = () => {
+        if (this.scene !== 'room') return;
+        this.closeBag();
+        this.onTakeFromBag(def);
+      };
+      list.appendChild(card);
+    }
+    $('#bag').classList.add('open');
+  }
+
+  closeBag() {
+    $('#bag').classList.remove('open');
+  }
+}

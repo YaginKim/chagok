@@ -1,5 +1,5 @@
 import { World, sizeOf, type RuleState, type Snapshot } from './core/world';
-import type { ItemDef, Placement, Thing } from './core/types';
+import type { ItemDef, Placement, Thing, ThingSpec } from './core/types';
 import type { RoomDef } from './rooms/bedroom';
 import { eul, eun } from './josa';
 
@@ -10,12 +10,16 @@ export interface SaveData {
   moves: number;
   hints: number;
   cleared: boolean;
+  /** purchased decorations added to this room's spec list */
+  extraSpecs?: ThingSpec[];
 }
 
 export interface Held {
   thing: Thing;
   /** world state before it was picked up, restored on cancel */
   before: Snapshot;
+  /** taken out of the bag: goes back there on cancel */
+  fromBag?: string;
 }
 
 type Events = {
@@ -25,6 +29,8 @@ type Events = {
   hint: { uids: number[] };
   clear: { stars: number };
   save: SaveData;
+  /** a purchased item goes back into the bag */
+  bag: { def: string };
 };
 
 export class Game {
@@ -40,11 +46,13 @@ export class Game {
   hints = 0;
   cleared = false;
   private history: Snapshot[] = [];
+  private baseSpecs: number;
   private handlers: { [K in keyof Events]?: ((d: Events[K]) => void)[] } = {};
 
   constructor(public room: RoomDef, defs: Record<string, ItemDef>) {
     this.world = new World(room.specs, defs);
     this.world.holes = room.holes;
+    this.baseSpecs = room.specs.length;
     this.reset();
   }
 
@@ -57,6 +65,10 @@ export class Game {
   }
 
   reset() {
+    // purchased decorations go back to the bag; the room starts over
+    for (const t of this.world.things) if (t.spec.bought) this.emit('bag', { def: t.def.id });
+    if (this.held?.thing.spec.bought) this.emit('bag', { def: this.held.thing.def.id });
+    this.room.specs.length = this.baseSpecs;
     this.world.things = [];
     this.world.nextUid = 1;
     for (const [si, x, y, z, flip, contents] of this.room.start) this.world.add(si, x, y, z, !!flip, contents ? [...contents] : undefined);
@@ -73,6 +85,8 @@ export class Game {
 
   load(s: SaveData) {
     if (s.room !== this.room.id) return;
+    this.room.specs.length = this.baseSpecs;
+    this.room.specs.push(...(s.extraSpecs ?? []));
     this.world.restore(s.snapshot);
     this.moves = s.moves;
     this.hints = s.hints;
@@ -84,7 +98,10 @@ export class Game {
   saveData(): SaveData {
     // while something is in hand, save the room as it was before picking it up
     const snapshot = this.held ? this.held.before : this.world.snapshot();
-    return { version: 1, room: this.room.id, snapshot, moves: this.moves, hints: this.hints, cleared: this.cleared };
+    return {
+      version: 1, room: this.room.id, snapshot, moves: this.moves, hints: this.hints, cleared: this.cleared,
+      extraSpecs: this.room.specs.slice(this.baseSpecs),
+    };
   }
 
   // ---------- actions ----------
@@ -129,6 +146,40 @@ export class Game {
     if (this.mode === 'keys') this.aimAtCursor();
     this.emit('toast', { text: `상자에서 ${eul(t.spec.name)} 꺼냈어요`, kind: 'info' });
     this.emit('change', undefined);
+  }
+
+  /** Take a purchased item out of the bag into hand. */
+  takeFromBag(def: string, name: string) {
+    if (this.held) this.cancel();
+    if (!this.world.defs[def]) return;
+    let si = this.room.specs.findIndex((s, i) => i >= this.baseSpecs && s.def === def);
+    if (si < 0) {
+      this.room.specs.push({ def, name, tags: ['꾸미기'], bought: true });
+      si = this.room.specs.length - 1;
+    }
+    const before = this.world.snapshot();
+    const t = this.world.make(si, this.cursor.x, this.cursor.y, 2);
+    this.held = { thing: t, before, fromBag: def };
+    this.flip = false;
+    this.target = null;
+    this.level = 0;
+    if (this.mode === 'keys') this.aimAtCursor();
+    this.emit('toast', { text: `${eul(name)} 꺼냈어요. 놓을 곳을 고르세요.`, kind: 'info' });
+    this.emit('change', undefined);
+  }
+
+  /** Put the purchased item in hand back into the bag. */
+  storeHeld() {
+    const h = this.held;
+    if (!h || !h.thing.spec.bought) return;
+    // storing is not undoable, so the item can never be both in the bag and in the room
+    this.history = [];
+    this.held = null;
+    this.target = null;
+    this.emit('bag', { def: h.thing.def.id });
+    this.emit('toast', { text: `${eul(h.thing.spec.name)} 보관함에 넣었어요`, kind: 'info' });
+    this.emit('change', undefined);
+    this.emit('save', this.saveData());
   }
 
   aimAtScreen(sx: number, sy: number) {
@@ -237,8 +288,10 @@ export class Game {
 
   cancel() {
     if (!this.held) return;
+    const fromBag = this.held.fromBag;
     this.world.restore(this.held.before);
     this.held = null;
+    if (fromBag) this.emit('bag', { def: fromBag });
     this.target = null;
     this.emit('change', undefined);
   }
@@ -255,6 +308,9 @@ export class Game {
     if (this.held) return this.cancel();
     const s = this.history.pop();
     if (!s) return this.emit('toast', { text: '되돌릴 것이 없어요', kind: 'info' });
+    // a purchased item that undo takes out of the room goes back to the bag
+    const kept = new Set(s.things.map((o) => o.uid));
+    for (const t of this.world.things) if (t.spec.bought && !kept.has(t.uid)) this.emit('bag', { def: t.def.id });
     this.world.restore(s);
     this.rules = this.world.evaluate(this.room.rules);
     this.cleared = this.rules.every((r) => r.ok);
