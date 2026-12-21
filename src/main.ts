@@ -135,7 +135,12 @@ async function boot() {
   });
 
   sound.play('title');
-  setupTitle(() => sound.unlock(), () => {
+  sound.unlock();
+  // where the browser blocks music until a touch, offer a button that only turns sound on
+  const soundBtn = document.getElementById('btn-sound-on') as HTMLButtonElement;
+  soundBtn.onclick = (e) => { e.stopPropagation(); sound.unlock(); window.setTimeout(() => { soundBtn.hidden = !sound.musicBlocked; }, 400); };
+  window.setTimeout(() => { soundBtn.hidden = !sound.musicBlocked; }, 900);
+  setupTitle(() => { sound.unlock(); window.setTimeout(() => { soundBtn.hidden = !sound.musicBlocked; }, 400); }, () => {
     goWorld();
     town.show(global.player);
   });

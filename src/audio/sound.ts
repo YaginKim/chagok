@@ -66,13 +66,25 @@ export class Sound {
     if (this.scene) { const s = this.scene; this.scene = null; this.play(s); }
   }
 
-  /** Browsers only allow sound after the player has touched the page. */
+  /**
+   * Start sound. Browsers may refuse until the player has touched the page, so this is
+   * called once at start-up (works where autoplay is allowed) and again on every touch.
+   */
   unlock() {
-    if (this.unlocked) return;
-    this.unlocked = true;
-    this.ctx = new AudioContext();
-    void this.ctx.resume();
-    if (this.scene) { const s = this.scene; this.scene = null; this.play(s); }
+    if (!this.ctx) this.ctx = new AudioContext();
+    if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
+    if (!this.unlocked) {
+      this.unlocked = true;
+      if (this.scene) { const s = this.scene; this.scene = null; this.play(s); }
+    } else {
+      this.applyVolumes();
+    }
+  }
+
+  /** Music should be playing but the browser has not allowed it yet. */
+  get musicBlocked(): boolean {
+    const wants = this.prefs.bgm.on && !!this.music.getAttribute('src');
+    return wants && this.music.paused;
   }
 
   savePrefs() {
