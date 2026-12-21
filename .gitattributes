@@ -1,0 +1,19 @@
+# 줄바꿈 통일
+* text=auto eol=lf
+
+# 원본 작업 파일은 Git LFS로 관리 (art-source 폴더)
+art-source/**/*.psd      filter=lfs diff=lfs merge=lfs -text
+art-source/**/*.aseprite filter=lfs diff=lfs merge=lfs -text
+art-source/**/*.ase      filter=lfs diff=lfs merge=lfs -text
+art-source/**/*.kra      filter=lfs diff=lfs merge=lfs -text
+art-source/**/*.clip     filter=lfs diff=lfs merge=lfs -text
+art-source/**/*.blend    filter=lfs diff=lfs merge=lfs -text
+art-source/**/*.wav      filter=lfs diff=lfs merge=lfs -text
+art-source/**/*.flac     filter=lfs diff=lfs merge=lfs -text
+
+# 게임에 쓰는 에셋은 일반 git (GitHub Pages 배포용)
+*.png  binary
+*.webp binary
+*.jpg  binary
+*.ogg  binary
+*.mp3  binary
