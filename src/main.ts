@@ -5,7 +5,7 @@ import { Renderer } from './render';
 import { Input } from './input';
 import { UI } from './ui';
 import { Hud } from './hud';
-import { bedroom } from './rooms/bedroom';
+import { rooms } from './rooms';
 import { WorldScene } from './world/worldScene';
 import { buildings, type BuildingSpec } from './world/town';
 import { loadGlobal, rewardFor, saveGlobal } from './world/state';
@@ -39,11 +39,14 @@ async function boot() {
 
   const global = await loadGlobal();
 
-  // ---------- the bedroom ----------
-  const game = new Game(bedroom, defs);
-  const saveKey = `room:${bedroom.id}`;
-  const saved = await store.load<SaveData>(saveKey);
-  if (saved?.version === 1) game.load(saved);
+  // ---------- rooms (one at a time; the game switches between them) ----------
+  const game = new Game(rooms['home-bedroom'], defs);
+  const keyOf = (id: string) => `room:${id}`;
+  const restore = async () => {
+    const saved = await store.load<SaveData>(keyOf(game.room.id));
+    if (saved?.version === 1) game.load(saved);
+  };
+  await restore();
   const r = new Renderer(game);
   await r.init(app, defs, ART);
   const input = new Input(game, r, app.canvas);
@@ -54,12 +57,14 @@ async function boot() {
 
   let scene: 'world' | 'room' = 'world';
   const pad = (a: string) => {
+    // with a popup open, A presses the focused button and nothing else moves
+    if (hud.modalOpen) { if (a === 'a' || a === 'interact') (document.activeElement as HTMLElement | null)?.click(); return; }
     if (scene === 'world') town.action(a);
     else input.action(a as Parameters<Input['action']>[0]);
   };
   const ui = new UI(game, input, r, () => {
     game.reset();
-    store.clear(saveKey);
+    store.clear(keyOf(game.room.id));
     r.fit();
   }, pad);
   const hud = new Hud(global, (t, k) => ui.toast(t, k));
@@ -75,6 +80,8 @@ async function boot() {
   bindFullscreen();
 
   const home = buildings.find((b) => b.key === 'home')!;
+  /** the building the player is inside, for walking back out of its door */
+  let inside: BuildingSpec = home;
 
   const goWorld = (from?: BuildingSpec) => {
     if (game.held) game.cancel();
@@ -88,7 +95,8 @@ async function boot() {
     hud.setNear(town.near);
   };
 
-  const goRoom = () => {
+  const goRoom = (b: BuildingSpec) => {
+    inside = b;
     sound.sfx('door');
     sound.play('room');
     scene = 'room';
@@ -100,8 +108,23 @@ async function boot() {
     ui.render();
   };
 
+  let switching = false;
+  const openRoom = async (b: BuildingSpec, id: string) => {
+    if (switching || !rooms[id]) return;
+    if (game.room.id !== id) {
+      switching = true;
+      try {
+        game.setRoom(rooms[id]);
+        await restore();
+        await r.useRoom();
+      } finally { switching = false; }
+    }
+    goRoom(b);
+  };
+
   const enter = (b: BuildingSpec) => {
-    if (b.kind === 'room') return goRoom();
+    if (b.kind === 'room' && b.room) return void openRoom(b, b.room);
+    if (b.kind === 'rooms') return hud.openRooms(b);
     if (b.kind === 'shop' && b.shop) return hud.openShop(b.shop);
     hud.showSoon(b.name);
   };
@@ -114,13 +137,14 @@ async function boot() {
     if (performance.now() - lastSave > 1000) { lastSave = performance.now(); saveGlobal(global); }
   };
   hud.onEnterNear = () => { if (town.near) enter(town.near); };
-  hud.onExit = () => goWorld(home);
+  hud.onExit = () => goWorld(inside);
+  hud.onPickRoom = (b, id) => void openRoom(b, id);
   hud.onTakeFromBag = (def) => {
     if (!hud.removeFromBag(def)) return;
     game.takeFromBag(def, wareName(def));
   };
 
-  game.on('save', (d) => store.save(saveKey, d));
+  game.on('save', (d) => store.save(keyOf(d.room), d));
   game.on('bag', ({ def }) => hud.addToBag(def));
   game.on('clear', ({ stars }) => {
     const el = document.getElementById('clear-reward')!;

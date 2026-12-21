@@ -223,6 +223,25 @@ body.pad-on #world-help { display: none; }
 .bag-item:not(:disabled):hover { border-color: var(--accent); }
 
 /* ---------- "not built yet" popup ---------- */
+#rooms { position: fixed; inset: 0; display: none; place-items: center; background: rgba(30, 22, 34, .45); z-index: 11; }
+#rooms.open { display: grid; animation: fade .2s; }
+#rooms .card {
+  width: min(420px, calc(100vw - 32px)); padding: 20px 20px 18px; text-align: center;
+  background: var(--paper); border: 3px solid var(--line); border-radius: 16px; box-shadow: 0 8px 0 rgba(0, 0, 0, .25);
+}
+#rooms h2 { font-family: var(--title); font-weight: normal; font-size: 28px; margin: 0 0 2px; }
+#rooms p { margin: 0 0 14px; opacity: .8; }
+#rooms-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-bottom: 14px; }
+#rooms-list button {
+  min-height: 64px; padding: 8px; border: 2px solid var(--line); border-radius: 12px; background: #fff;
+  font-family: var(--title); font-size: 20px; display: grid; gap: 2px; place-items: center; cursor: pointer;
+}
+#rooms-list button.open { background: var(--accent); }
+#rooms-list button small { font-family: inherit; font-size: 13px; opacity: .7; }
+#rooms-list button.soon { color: #8a7563; background: #f4ede2; }
+#rooms-list button:focus-visible { outline: 3px solid #4a3426; outline-offset: 2px; }
+#rooms-close { height: 44px; padding: 0 30px; border: 2px solid var(--line); border-radius: 10px; background: #fff; font-size: 18px; }
+
 #soon { position: fixed; inset: 0; display: none; place-items: center; background: rgba(30, 22, 34, .45); z-index: 12; }
 #soon.open { display: grid; animation: fade .2s; }
 #soon .card {
