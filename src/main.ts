@@ -85,7 +85,7 @@ async function boot() {
   const enter = (b: BuildingSpec) => {
     if (b.kind === 'room') return goRoom();
     if (b.kind === 'shop' && b.shop) return hud.openShop(b.shop);
-    ui.toast(`${b.name}은 아직 공사 중이에요. 곧 문을 열어요!`, 'info');
+    hud.showSoon(b.name);
   };
 
   town.onNear = (b) => hud.setNear(b);
