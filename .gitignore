@@ -15,6 +15,13 @@ npm-debug.log*
 # 공개 배포가 허용되지 않은 폰트 파일 (로컬 작업용)
 fonts-local/
 
+# 원작 에셋 (수업용 허락, 공개 배포 금지 — ASSET_PERMISSION.md 참고)
+assets-licensed/
+public/licensed/
+
+# itch.io 업로드용 빌드 결과물
+dist-itch/
+
 # editor / OS
 .vscode/*
 !.vscode/extensions.json

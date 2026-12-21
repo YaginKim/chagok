@@ -1,0 +1,307 @@
+import { World, sizeOf, type RuleState, type Snapshot } from './core/world';
+import type { ItemDef, Placement, Thing } from './core/types';
+import type { RoomDef } from './rooms/bedroom';
+import { eul, eun } from './josa';
+
+export interface SaveData {
+  version: 1;
+  room: string;
+  snapshot: Snapshot;
+  moves: number;
+  hints: number;
+  cleared: boolean;
+}
+
+export interface Held {
+  thing: Thing;
+  /** world state before it was picked up, restored on cancel */
+  before: Snapshot;
+}
+
+type Events = {
+  change: void;
+  toast: { text: string; kind?: 'good' | 'info' | 'warn' };
+  good: { uid: number };
+  hint: { uids: number[] };
+  clear: { stars: number };
+  save: SaveData;
+};
+
+export class Game {
+  world: World;
+  rules: RuleState[] = [];
+  held: Held | null = null;
+  target: Placement | null = null;
+  flip = false;
+  cursor = { x: 12, y: 12, z: 2 };
+  level = 0;
+  mode: 'pointer' | 'keys' = 'pointer';
+  moves = 0;
+  hints = 0;
+  cleared = false;
+  private history: Snapshot[] = [];
+  private handlers: { [K in keyof Events]?: ((d: Events[K]) => void)[] } = {};
+
+  constructor(public room: RoomDef, defs: Record<string, ItemDef>) {
+    this.world = new World(room.specs, defs);
+    this.world.holes = room.holes;
+    this.reset();
+  }
+
+  on<K extends keyof Events>(k: K, f: (d: Events[K]) => void) {
+    (this.handlers[k] ??= [] as never[]).push(f as never);
+  }
+
+  private emit<K extends keyof Events>(k: K, d: Events[K]) {
+    for (const f of this.handlers[k] ?? []) (f as (d: Events[K]) => void)(d);
+  }
+
+  reset() {
+    this.world.things = [];
+    this.world.nextUid = 1;
+    for (const [si, x, y, z, flip, contents] of this.room.start) this.world.add(si, x, y, z, !!flip, contents ? [...contents] : undefined);
+    this.world.initialDust = this.world.things.filter((t) => t.def.clean).length;
+    this.held = null;
+    this.target = null;
+    this.history = [];
+    this.moves = 0;
+    this.hints = 0;
+    this.cleared = false;
+    this.rules = this.world.evaluate(this.room.rules);
+    this.emit('change', undefined);
+  }
+
+  load(s: SaveData) {
+    if (s.room !== this.room.id) return;
+    this.world.restore(s.snapshot);
+    this.moves = s.moves;
+    this.hints = s.hints;
+    this.cleared = s.cleared;
+    this.rules = this.world.evaluate(this.room.rules);
+    this.emit('change', undefined);
+  }
+
+  saveData(): SaveData {
+    // while something is in hand, save the room as it was before picking it up
+    const snapshot = this.held ? this.held.before : this.world.snapshot();
+    return { version: 1, room: this.room.id, snapshot, moves: this.moves, hints: this.hints, cleared: this.cleared };
+  }
+
+  // ---------- actions ----------
+
+  /** Left click / tap / A on a thing with empty hands. */
+  use(t: Thing | null) {
+    if (this.held || !t) return;
+    if (t.def.clean) return this.emit('toast', { text: '먼지는 길게 눌러서 닦아요', kind: 'info' });
+    if (t.spec.box) return this.takeFromBox(t);
+    if (t.spec.fixed) return this.emit('toast', { text: `${eun(t.spec.name)} 옮길 수 없어요`, kind: 'info' });
+    this.pick(t);
+  }
+
+  pick(t: Thing) {
+    if (this.world.withDependents(t).length > 1) {
+      return this.emit('toast', { text: '위에 있는 물건부터 옮겨 주세요', kind: 'warn' });
+    }
+    const before = this.world.snapshot();
+    this.world.remove(t);
+    this.held = { thing: t, before };
+    this.flip = t.flip;
+    this.target = null;
+    this.cursor = { x: t.x + Math.floor(sizeOf(t.def, t.flip)[0] / 2), y: t.y + Math.floor(sizeOf(t.def, t.flip)[1] / 2), z: t.z };
+    this.level = 0;
+    if (this.mode === 'keys') this.aimAtCursor();
+    this.emit('change', undefined);
+  }
+
+  takeFromBox(box: Thing) {
+    const before = this.world.snapshot();
+    const si = box.contents?.shift();
+    if (si == null) return;
+    const t = this.world.make(si, box.x, box.y, box.z + box.def.size[2]);
+    if (!box.contents?.length) {
+      this.world.remove(box);
+      this.emit('toast', { text: '빈 상자는 접어서 치웠어요', kind: 'info' });
+    }
+    this.held = { thing: t, before };
+    this.flip = false;
+    this.cursor = { x: box.x, y: box.y + 3, z: box.z };
+    this.level = 0;
+    if (this.mode === 'keys') this.aimAtCursor();
+    this.emit('toast', { text: `상자에서 ${eul(t.spec.name)} 꺼냈어요`, kind: 'info' });
+    this.emit('change', undefined);
+  }
+
+  aimAtScreen(sx: number, sy: number) {
+    if (!this.held) return;
+    this.mode = 'pointer';
+    this.target = this.tryTurn((flip) => this.world.placeAtScreen(this.held!.thing, sx, sy, flip));
+    this.emit('change', undefined);
+  }
+
+  aimAtCursor() {
+    if (!this.held) return;
+    const c = this.cursor;
+    const t = this.held.thing;
+    let p = this.tryTurn((flip) => this.world.placeAtCell(t, c.x, c.y, c.z, flip, this.level));
+    if (!p.ok && p.surface?.plane === 'floor') {
+      // pad play: slide to the nearest free spot on the same surface
+      const s = p.surface;
+      let best: Placement | null = null;
+      for (let r = 1; r <= 3 && !best; r++)
+        for (let dx = -r; dx <= r && !best; dx++)
+          for (let dy = -r; dy <= r && !best; dy++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+            for (const flip of [p.flip, !p.flip]) {
+              const q = this.world.check(t, p.x + dx, p.y + dy, p.z, flip, s, [t]);
+              if (q.ok) { best = q; break; }
+            }
+          }
+      if (best) { p = best; this.flip = best.flip; }
+    }
+    this.target = p;
+    this.emit('change', undefined);
+  }
+
+  /** If the item does not fit as it faces, try it turned the other way (like the original game). */
+  private tryTurn(at: (flip: boolean) => Placement): Placement {
+    const p = at(this.flip);
+    if (p.ok) return p;
+    const q = at(!this.flip);
+    const same = !!p.surface && !!q.surface && p.surface.owner === q.surface.owner && p.surface.z0 === q.surface.z0 && p.surface.x0 === q.surface.x0 && p.surface.y0 === q.surface.y0;
+    if (q.ok && (same || !p.surface)) {
+      this.flip = q.flip;
+      return q;
+    }
+    return p;
+  }
+
+  /**
+   * Arrow keys / pad. dx: right = +1, left = -1. dy: down = +1, up = -1.
+   * On the floor the arrows follow the diagonals the player sees:
+   * up = up-right (-x), down = down-left (+x), right = down-right (+y), left = up-left (-y).
+   * On a wall, left/right slide along the wall and up/down change height.
+   */
+  moveCursor(dx: number, dy: number) {
+    this.mode = 'keys';
+    const c = this.cursor;
+    const plane = this.held && this.target?.surface ? this.target.surface.plane : 'floor';
+    if (plane === 'wallY') {
+      c.y += dx;
+      c.z -= dy;
+    } else if (plane === 'wallX') {
+      c.x -= dx;
+      c.z -= dy;
+    } else {
+      c.x += dy;
+      c.y += dx;
+      this.level = 0;
+    }
+    c.x = Math.max(-1, Math.min(40, c.x));
+    c.y = Math.max(-1, Math.min(40, c.y));
+    c.z = Math.max(0, Math.min(30, c.z));
+    if (this.held) this.aimAtCursor();
+    else this.emit('change', undefined);
+  }
+
+  cycleLevel() {
+    this.level++;
+    this.mode = 'keys';
+    this.aimAtCursor();
+  }
+
+  rotate() {
+    if (!this.held) return;
+    this.flip = !this.flip;
+    if (this.mode === 'keys') this.aimAtCursor();
+    else this.emit('change', undefined);
+  }
+
+  place(): boolean {
+    const h = this.held;
+    const p = this.target;
+    if (!h) return false;
+    if (!p || !p.ok) {
+      this.emit('toast', { text: p?.reason ?? '놓을 곳을 가리켜 주세요', kind: 'warn' });
+      return false;
+    }
+    const t = h.thing;
+    t.x = p.x; t.y = p.y; t.z = p.z; t.flip = p.flip;
+    this.world.things.push(t);
+    this.history.push(h.before);
+    this.held = null;
+    this.target = null;
+    this.moves++;
+    this.afterChange(t);
+    return true;
+  }
+
+  cancel() {
+    if (!this.held) return;
+    this.world.restore(this.held.before);
+    this.held = null;
+    this.target = null;
+    this.emit('change', undefined);
+  }
+
+  clean(t: Thing) {
+    if (!t.def.clean || this.held) return;
+    this.history.push(this.world.snapshot());
+    this.world.remove(t);
+    this.moves++;
+    this.afterChange(null);
+  }
+
+  undo() {
+    if (this.held) return this.cancel();
+    const s = this.history.pop();
+    if (!s) return this.emit('toast', { text: '되돌릴 것이 없어요', kind: 'info' });
+    this.world.restore(s);
+    this.rules = this.world.evaluate(this.room.rules);
+    this.cleared = this.rules.every((r) => r.ok);
+    this.emit('change', undefined);
+    this.emit('save', this.saveData());
+  }
+
+  hint() {
+    const r = this.rules.find((r) => !r.ok);
+    if (!r) return;
+    this.hints++;
+    if (r.wrong.length) {
+      this.emit('hint', { uids: r.wrong });
+      this.emit('toast', { text: `힌트: ${r.rule.title}`, kind: 'info' });
+    } else {
+      this.emit('toast', { text: `힌트: ${r.rule.title} — 상자 안에 남은 물건이 있어요`, kind: 'info' });
+      const box = this.world.things.find((t) => t.spec.box);
+      if (box) this.emit('hint', { uids: [box.uid] });
+    }
+  }
+
+  stars(): number {
+    return 1 + (this.hints === 0 ? 1 : 0) + (this.moves <= this.room.par ? 1 : 0);
+  }
+
+  private afterChange(t: Thing | null) {
+    const prev = new Map(this.rules.map((r) => [r.rule.id, r]));
+    this.rules = this.world.evaluate(this.room.rules);
+    let said = false;
+    for (const r of this.rules) {
+      const p = prev.get(r.rule.id)!;
+      if (r.ok && !p.ok) {
+        this.emit('toast', { text: `${r.rule.title} 완료! ${r.rule.feedback}`, kind: 'good' });
+        said = true;
+      }
+    }
+    if (t) {
+      const mine = this.rules.find((r) => r.rule.item && t.spec.tags.includes(r.rule.item));
+      if (mine && !mine.wrong.includes(t.uid)) {
+        this.emit('good', { uid: t.uid });
+        if (!said) this.emit('toast', { text: `제자리! ${mine.rule.feedback}`, kind: 'good' });
+      }
+    }
+    const was = this.cleared;
+    this.cleared = this.rules.every((r) => r.ok);
+    this.emit('change', undefined);
+    if (this.cleared && !was) this.emit('clear', { stars: this.stars() });
+    this.emit('save', this.saveData());
+  }
+}
