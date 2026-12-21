@@ -55,27 +55,32 @@
       <button id="btn-admin" class="admin-link">🔒 관리자</button>
     </section>
 
-    <section id="admin" class="panel wide" aria-label="관리자">
-      <header><h3>관리자</h3><span id="admin-status"></span><button id="admin-close" aria-label="닫기">✕</button></header>
-      <form id="admin-login" autocomplete="off">
+    <section id="manager" aria-label="관리자 페이지">
+      <header class="mgr-top">
+        <img src="logo.svg" alt="" class="mgr-logo" />
+        <h2>관리자 페이지</h2>
+        <span id="mgr-status"></span>
+        <button id="mgr-close">게임으로 돌아가기 ✕</button>
+      </header>
+      <form id="mgr-login" autocomplete="off">
         <p class="pin-title">🔒 관리자 비밀번호를 입력하세요</p>
-        <input id="admin-pass" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="비밀번호" aria-label="관리자 비밀번호" />
-        <div class="pin-dots" aria-hidden="true"></div>
+        <input id="mgr-pass" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="비밀번호" aria-label="관리자 비밀번호" />
         <div class="pin-pad">
           <button type="button" data-pin="1">1</button><button type="button" data-pin="2">2</button><button type="button" data-pin="3">3</button>
           <button type="button" data-pin="4">4</button><button type="button" data-pin="5">5</button><button type="button" data-pin="6">6</button>
           <button type="button" data-pin="7">7</button><button type="button" data-pin="8">8</button><button type="button" data-pin="9">9</button>
           <button type="button" data-pin="back" aria-label="지우기">⌫</button><button type="button" data-pin="0">0</button><button type="submit" class="ok">확인</button>
         </div>
-        <p id="admin-err" class="err"></p>
+        <p id="mgr-err" class="mgr-err"></p>
       </form>
-      <div id="admin-main" hidden>
-        <div id="admin-body"></div>
-        <footer>
-          <p id="admin-local" class="hint"></p>
-          <button id="admin-reset">이 기기 설정 지우기</button>
-          <button id="admin-apply">이 기기에서 적용</button>
-          <button id="admin-publish" class="primary">모두에게 저장</button>
+      <div id="mgr-main" hidden>
+        <nav id="mgr-tabs"></nav>
+        <div id="mgr-body"></div>
+        <footer class="mgr-foot">
+          <p id="mgr-local"></p>
+          <button id="mgr-revert" class="mgr-btn">이 기기 설정 지우기</button>
+          <button id="mgr-apply" class="mgr-btn">이 기기에서 적용</button>
+          <button id="mgr-publish" class="mgr-btn primary">모두에게 저장</button>
         </footer>
       </div>
     </section>
