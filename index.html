@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#2b2433" />
+    <title>차곡차곡</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Jua&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="stage"></div>
+
+    <header id="topbar">
+      <img id="logo" src="logo.svg" alt="차곡차곡" />
+      <div id="room">
+        <div id="room-name"></div>
+        <div id="room-status"><span id="rules-left"></span> · <span id="moves"></span></div>
+      </div>
+      <nav>
+        <button id="btn-hint" title="힌트">💡<span>힌트</span></button>
+        <button id="btn-undo" title="되돌리기 (Ctrl+Z)">↶<span>되돌리기</span></button>
+        <button id="btn-rules" title="정리 목록">☰<span>목록</span></button>
+        <button id="btn-settings" title="설정">⚙<span>설정</span></button>
+      </nav>
+    </header>
+
+    <aside id="rules">
+      <h3>정리 목록</h3>
+      <ul id="rule-list"></ul>
+    </aside>
+
+    <section id="settings">
+      <h3>설정</h3>
+      <label class="row"><input type="checkbox" id="opt-pad" /> 화면 패드 보이기</label>
+      <div class="row zoom">
+        <span>확대</span>
+        <button id="btn-zoom-out">－</button>
+        <button id="btn-fit">맞춤</button>
+        <button id="btn-zoom-in">＋</button>
+      </div>
+      <button id="btn-reset" class="danger">이 방 처음부터</button>
+      <p class="keys">
+        마우스: 눌러서 집기·놓기, 끌어서 옮기기, 오른쪽 클릭 취소, 휠 확대<br />
+        키보드: 방향키 이동 · Space 집기/놓기 · R 회전 · F 높이 · E 열기/닦기(꾹) · Esc 취소 · Ctrl+Z 되돌리기
+      </p>
+    </section>
+
+    <div id="held">
+      <div id="held-name"></div>
+      <div id="held-help"></div>
+    </div>
+
+    <div id="toast"></div>
+    <div id="clean-ring"></div>
+
+    <div id="pad">
+      <div class="dpad">
+        <button data-a="up" class="up" aria-label="위">▲</button>
+        <button data-a="left" class="left" aria-label="왼쪽">◀</button>
+        <button data-a="right" class="right" aria-label="오른쪽">▶</button>
+        <button data-a="down" class="down" aria-label="아래">▼</button>
+      </div>
+      <div class="actions">
+        <button data-a="level" class="small level">높이</button>
+        <button data-a="rotate" class="small rotate">회전</button>
+        <button data-a="interact" class="small interact">열기<br />닦기</button>
+        <button data-a="b" class="round b">B</button>
+        <button data-a="a" class="round a">A</button>
+      </div>
+    </div>
+
+    <div id="clear">
+      <div class="card">
+        <img src="logo.svg" alt="" class="clear-logo" />
+        <h2>모두 제자리에!</h2>
+        <div id="clear-stars"></div>
+        <div id="clear-detail"></div>
+        <div class="buttons">
+          <button id="btn-keep">방 구경하기</button>
+          <button id="btn-again" class="primary">다시 하기</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="loading">불러오는 중…</div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
