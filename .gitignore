@@ -12,6 +12,9 @@ npm-debug.log*
 .env
 .env.*
 
+# 공개 배포가 허용되지 않은 폰트 파일 (로컬 작업용)
+fonts-local/
+
 # editor / OS
 .vscode/*
 !.vscode/extensions.json
