@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "scenes": {
+    "title": {
+      "bgm": [
+        "bgm:1031515796"
+      ],
+      "amb": null
+    },
+    "town": {
+      "bgm": [
+        "bgm:136079018"
+      ],
+      "amb": "amb:413626439"
+    },
+    "room": {
+      "bgm": [
+        "bgm:107313522"
+      ],
+      "amb": null
+    }
+  },
+  "sfx": {},
+  "uploads": []
+}
