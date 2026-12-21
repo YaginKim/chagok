@@ -2,7 +2,7 @@
 import { shops, wareName, type Shop } from './world/shops';
 import { saveGlobal, type GlobalState } from './world/state';
 import type { BuildingSpec } from './world/town';
-import { eul } from './josa';
+import { eul, eun } from './josa';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const ART = 'licensed/sprites/';
@@ -30,9 +30,18 @@ export class Hud {
     $('#bag-close').onclick = () => this.closeBag();
     $('#shop-close').onclick = () => this.closeShop();
     $('#near-prompt').onclick = () => this.onEnterNear();
+    $('#soon-ok').onclick = () => this.closeSoon();
+    $('#soon').onclick = (e) => { if (e.target === $('#soon')) this.closeSoon(); };
     window.addEventListener('keydown', (e) => {
+      if (this.soonOpen && ['Escape', 'Space', 'Enter', 'KeyE'].includes(e.code)) {
+        // the key that closes the popup must not reopen it
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        this.closeSoon();
+        return;
+      }
       if (e.code === 'Escape') { this.closeShop(); this.closeBag(); }
-    });
+    }, true);
     this.updateMoney();
   }
 
@@ -77,9 +86,22 @@ export class Hud {
   setNear(b: BuildingSpec | null) {
     const el = $('#near-prompt');
     if (!b || this.scene !== 'world') { el.classList.remove('show'); return; }
-    el.textContent = b.kind === 'soon' ? `${b.name} · 아직 준비 중이에요` : `A · ${b.name} 들어가기`;
-    el.classList.toggle('soon', b.kind === 'soon');
+    el.textContent = `A · ${b.name} 들어가기`;
     el.classList.add('show');
+  }
+
+  // ---------- places that are not built yet ----------
+
+  get soonOpen() { return $('#soon').classList.contains('open'); }
+
+  showSoon(name: string) {
+    $('#soon-place').textContent = eun(name);
+    $('#soon').classList.add('open');
+    ($('#soon-ok') as HTMLButtonElement).focus();
+  }
+
+  closeSoon() {
+    $('#soon').classList.remove('open');
   }
 
   // ---------- shop ----------

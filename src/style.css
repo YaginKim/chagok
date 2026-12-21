@@ -221,3 +221,15 @@ body.pad-on #world-help { display: none; }
 .bag-item { cursor: pointer; }
 .bag-item:disabled { cursor: default; opacity: .9; }
 .bag-item:not(:disabled):hover { border-color: var(--accent); }
+
+/* ---------- "not built yet" popup ---------- */
+#soon { position: fixed; inset: 0; display: none; place-items: center; background: rgba(30, 22, 34, .45); z-index: 12; }
+#soon.open { display: grid; animation: fade .2s; }
+#soon .card {
+  background: var(--paper); border: 3px solid var(--line); border-radius: 16px; padding: 20px 30px 22px; text-align: center;
+  box-shadow: 0 6px 0 rgba(0,0,0,.35); min-width: 280px; animation: pop .3s cubic-bezier(.2,1.4,.4,1);
+}
+#soon .soon-icon { font-size: 40px; }
+#soon h2 { font-family: var(--title); font-weight: normal; font-size: 26px; margin: 4px 0 8px; }
+#soon p { margin: 0 0 16px; line-height: 1.6; }
+#soon button { height: 44px; padding: 0 30px; border: 2px solid var(--line); border-radius: 10px; background: var(--accent); font-size: 18px; }
