@@ -57,9 +57,16 @@
 
     <section id="admin" class="panel wide" aria-label="관리자">
       <header><h3>관리자</h3><span id="admin-status"></span><button id="admin-close" aria-label="닫기">✕</button></header>
-      <form id="admin-login">
-        <p>관리자 비밀번호를 입력하세요.</p>
-        <div class="ad-row"><input id="admin-pass" type="password" inputmode="numeric" autocomplete="off" /><button type="submit">들어가기</button></div>
+      <form id="admin-login" autocomplete="off">
+        <p class="pin-title">🔒 관리자 비밀번호를 입력하세요</p>
+        <input id="admin-pass" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" placeholder="비밀번호" aria-label="관리자 비밀번호" />
+        <div class="pin-dots" aria-hidden="true"></div>
+        <div class="pin-pad">
+          <button type="button" data-pin="1">1</button><button type="button" data-pin="2">2</button><button type="button" data-pin="3">3</button>
+          <button type="button" data-pin="4">4</button><button type="button" data-pin="5">5</button><button type="button" data-pin="6">6</button>
+          <button type="button" data-pin="7">7</button><button type="button" data-pin="8">8</button><button type="button" data-pin="9">9</button>
+          <button type="button" data-pin="back" aria-label="지우기">⌫</button><button type="button" data-pin="0">0</button><button type="submit" class="ok">확인</button>
+        </div>
         <p id="admin-err" class="err"></p>
       </form>
       <div id="admin-main" hidden>

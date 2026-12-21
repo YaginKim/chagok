@@ -16,6 +16,15 @@ export class Admin {
   constructor(private sound: Sound, private builtIn: Track[], private toast: (t: string, k?: 'good' | 'info' | 'warn') => void) {
     $('#btn-admin').onclick = () => this.open();
     $('#admin-close').onclick = () => this.close();
+    // number pad for tablets (the field also takes the keyboard)
+    document.querySelectorAll<HTMLButtonElement>('#admin-login [data-pin]').forEach((b) => {
+      b.onclick = () => {
+        const input = $<HTMLInputElement>('#admin-pass');
+        const k = b.dataset.pin!;
+        input.value = k === 'back' ? input.value.slice(0, -1) : (input.value + k).slice(0, 8);
+        $('#admin-err').textContent = '';
+      };
+    });
     $('#admin-login').addEventListener('submit', (e) => {
       e.preventDefault();
       const input = $<HTMLInputElement>('#admin-pass');
