@@ -219,7 +219,7 @@ export class Input {
 
   private key(e: KeyboardEvent) {
     if (!this.enabled) return;
-    if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+    if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes((e.target as HTMLElement)?.tagName)) return;
     const map: Record<string, Parameters<Input['action']>[0]> = {
       ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
       Space: 'a', Enter: 'a', Escape: 'b', KeyR: 'rotate', KeyF: 'level', PageUp: 'level',

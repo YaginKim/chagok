@@ -37,17 +37,40 @@
     <section id="settings">
       <h3>설정</h3>
       <label class="row"><input type="checkbox" id="opt-pad" /> 화면 패드 보이기</label>
-      <div class="row zoom">
+      <div class="row sound"><label><input type="checkbox" id="opt-bgm" /> 배경음악</label><input type="range" id="vol-bgm" min="0" max="1" step="0.05" aria-label="배경음악 크기" /></div>
+      <div class="row sound"><label><input type="checkbox" id="opt-amb" /> 환경음</label><input type="range" id="vol-amb" min="0" max="1" step="0.05" aria-label="환경음 크기" /></div>
+      <div class="row sound"><label><input type="checkbox" id="opt-sfx" /> 효과음</label><input type="range" id="vol-sfx" min="0" max="1" step="0.05" aria-label="효과음 크기" /></div>
+      <div class="row zoom room-only">
         <span>확대</span>
         <button id="btn-zoom-out">－</button>
         <button id="btn-fit">맞춤</button>
         <button id="btn-zoom-in">＋</button>
       </div>
-      <button id="btn-reset" class="danger">이 방 처음부터</button>
+      <button id="btn-reset" class="danger room-only">이 방 처음부터</button>
       <p class="keys">
         마우스: 눌러서 집기·놓기, 끌어서 옮기기, 오른쪽 클릭 취소, 휠 확대<br />
-        키보드: 방향키 이동 · Space 집기/놓기 · R 회전 · F 높이 · E 열기/닦기(꾹) · Esc 취소 · Ctrl+Z 되돌리기
+        키보드: 방향키 이동 · Space 집기/놓기 · R 회전 · F 높이 · E 열기/닦기(꾹) · Esc 취소 · Ctrl+Z 되돌리기<br />
+        마을: 방향키·WASD 걷기 · Shift 누르고 달리기
       </p>
+      <button id="btn-admin" class="admin-link">🔒 관리자</button>
+    </section>
+
+    <section id="admin" class="panel wide" aria-label="관리자">
+      <header><h3>관리자</h3><span id="admin-status"></span><button id="admin-close" aria-label="닫기">✕</button></header>
+      <form id="admin-login">
+        <p>관리자 비밀번호를 입력하세요.</p>
+        <div class="ad-row"><input id="admin-pass" type="password" inputmode="numeric" autocomplete="off" /><button type="submit">들어가기</button></div>
+        <p id="admin-err" class="err"></p>
+      </form>
+      <div id="admin-main" hidden>
+        <div id="admin-body"></div>
+        <footer>
+          <p id="admin-local" class="hint"></p>
+          <button id="admin-reset">이 기기 설정 지우기</button>
+          <button id="admin-apply">이 기기에서 적용</button>
+          <button id="admin-publish" class="primary">모두에게 저장</button>
+        </footer>
+      </div>
     </section>
 
     <div id="held">
@@ -91,6 +114,7 @@
         <button data-a="down" class="down" aria-label="아래">▼</button>
       </div>
       <div class="actions">
+        <button data-a="run" class="small run">달리기</button>
         <button data-a="level" class="small level">높이</button>
         <button data-a="rotate" class="small rotate">회전</button>
         <button data-a="interact" class="small interact">열기<br />닦기</button>
@@ -111,6 +135,16 @@
           <button id="btn-again" class="primary">다시 하기</button>
         </div>
       </div>
+    </div>
+
+    <button id="btn-fullscreen" aria-label="전체 화면" title="전체 화면 / 창 모드">⛶</button>
+
+    <div id="title-screen">
+      <div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div>
+      <div class="title-logo-wrap"><img src="logo.svg" alt="차곡차곡" class="title-logo" /></div>
+      <div id="dust-layer"></div>
+      <button id="btn-start">차곡차곡 정리하러 가기</button>
+      <p class="title-foot">원작 그림·소리: Whisper of the House (GD Studio) · 수업용으로만 사용</p>
     </div>
 
     <div id="loading">불러오는 중…</div>

@@ -15,10 +15,12 @@ items = json.load(open(items_path, encoding='utf-8')) if os.path.exists(items_pa
 PLANE = {'XOY': 'floor', 'XOZ': 'wallX', 'YOZ': 'wallY'}
 for i in ids:
     d = json.load(open(os.path.join(root, 'MonoBehaviour', f'Item_{i}.json'), encoding='utf-8'))['HoldThingData']
-    src = os.path.join(root, 'Sprite', f'Item_{i}.png')
-    if not os.path.exists(src):
-        print('no sprite for', i); continue
-    shutil.copyfile(src, os.path.join(out_dir, 'sprites', f'{i}.png'))
+    dst = os.path.join(out_dir, 'sprites', f'{i}.png')
+    if not os.path.exists(dst):
+        src = os.path.join(root, 'Sprite', f'Item_{i}.png')
+        if not os.path.exists(src):
+            print('no sprite for', i); continue
+        shutil.copyfile(src, dst)
     pn, ori = d['PlaceNeed'], d['OriPoint']
     items[i] = {
         'id': i,
@@ -37,6 +39,8 @@ for i in ids:
         'categories': d.get('Category') or [],
         'stack': 'StacksThingBase' in (d.get('ModScriptList') or []),
         'clean': 'CleanBase' in (d.get('ModScriptList') or []),
+        # the back-view item this one turns into (four-way turning)
+        'turn': d.get('IsTurnChangeToOther') or None,
     }
 json.dump(items, open(items_path, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 print('items:', len(items))

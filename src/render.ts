@@ -1,6 +1,6 @@
 import { Application, Assets, ColorMatrixFilter, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { CELL_H, CELL_W, CELL_Z, toScreen } from './core/iso';
-import { planeOf, sizeOf } from './core/world';
+import { carriedPoses, planeOf, sizeOf } from './core/world';
 import type { ItemDef, Thing } from './core/types';
 import type { Game } from './game';
 
@@ -26,6 +26,9 @@ export class Renderer {
   private art = new Map<string, Art>();
   private sprites = new Map<number, Sprite>();
   private ghost = new Sprite();
+  private riderGhosts = new Container();
+  /** front parts (posts, legs) of shelves and desks, drawn again over what is inside them */
+  private fronts = new Map<number, { sprite: Sprite; mask: Graphics }>();
   private cursor = new Graphics();
   private hover: number | null = null;
   private blink = new Map<number, number>();
@@ -48,7 +51,7 @@ export class Renderer {
     this.ghostBad.matrix = [1, 0.2, 0.2, 0, 0.25, 0, 0.4, 0, 0, 0, 0, 0, 0.4, 0, 0, 0, 0, 0, 0.75, 0];
     this.app.stage.addChild(this.world);
     this.world.addChild(this.things, this.overlay);
-    this.overlay.addChild(this.cursor, this.ghost);
+    this.overlay.addChild(this.cursor, this.ghost, this.riderGhosts);
     this.things.sortableChildren = true;
     this.world.visible = false;
 
@@ -183,6 +186,55 @@ export class Renderer {
     }
     const order = depthOrder(drawn, (t) => this.boundsOf(t));
     order.forEach((t, i) => { this.sprites.get(t.uid)!.zIndex = i; });
+    this.syncFronts(order);
+  }
+
+  /**
+   * A bookcase's books are drawn after the bookcase, so they would cover its front posts.
+   * Like the original's masks, draw the bookcase once more on top of its contents with
+   * its open inner spaces cut out, so only the posts and frame come back in front.
+   */
+  private syncFronts(order: Thing[]) {
+    const index = new Map(order.map((t, i) => [t.uid, i]));
+    const seen = new Set<number>();
+    for (const t of order) {
+      const holes = innerBoxes(t);
+      if (!holes.length) continue;
+      const box = boxOf(t);
+      const inside = order.filter((o) => o !== t && !o.spec.shell && within(boxOf(o), box));
+      if (!inside.length) continue;
+      seen.add(t.uid);
+      let f = this.fronts.get(t.uid);
+      const art = this.art.get(t.def.id)!;
+      if (!f) {
+        const mask = new Graphics();
+        const sprite = new Sprite(art.tex);
+        this.things.addChild(mask, sprite);
+        sprite.setMask({ mask, inverse: true });
+        f = { sprite, mask };
+        this.fronts.set(t.uid, f);
+      }
+      const base = this.sprites.get(t.uid)!;
+      f.sprite.anchor.copyFrom(base.anchor);
+      f.sprite.scale.copyFrom(base.scale);
+      f.sprite.position.copyFrom(base.position);
+      f.sprite.alpha = base.alpha;
+      f.mask.clear();
+      for (const h of holes) f.mask.poly(hexagon(h)).fill({ color: 0xffffff });
+      // after everything inside, before anything in front of the bookcase that overlaps it
+      const lo = Math.max(...inside.map((o) => index.get(o.uid)!));
+      const rect = this.boundsOf(t);
+      const front = order.filter((o) => !inside.includes(o) && o !== t && !o.spec.shell && behind(box, boxOf(o)) && overlap(rect, this.boundsOf(o)));
+      const hi = front.length ? Math.min(...front.map((o) => index.get(o.uid)!)) : Infinity;
+      f.sprite.zIndex = lo < hi ? lo + 0.5 : hi - 0.5;
+      f.mask.zIndex = f.sprite.zIndex;
+    }
+    for (const [uid, f] of this.fronts) {
+      if (seen.has(uid)) continue;
+      f.sprite.destroy();
+      f.mask.destroy();
+      this.fronts.delete(uid);
+    }
   }
 
   private tick() {
@@ -219,11 +271,35 @@ export class Renderer {
         if (t.spec.shell || t.def.clean) continue;
         const tb = boxOf(t);
         const sp = this.sprites.get(t.uid);
-        if (sp && behind(gb, tb) && overlap(gs, this.boundsOf(t))) sp.alpha = 0.35;
+        if (sp && behind(gb, tb) && overlap(gs, this.boundsOf(t))) {
+          sp.alpha = 0.35;
+          const f = this.fronts.get(t.uid);
+          if (f) f.sprite.alpha = 0.35;
+        }
       }
     }
+    this.drawRiderGhosts();
     this.drawCursor();
     if (DEBUG_GRID) this.drawGrid();
+  }
+
+  /** Ghosts of the things riding on the held thing, where they will land. */
+  private drawRiderGhosts() {
+    const g = this.game;
+    this.riderGhosts.removeChildren().forEach((c) => c.destroy());
+    const p = g.target;
+    if (!g.held || !p || !this.ghost.visible) return;
+    for (const k of carriedPoses(g.world.carried, g.world.carriedBaseFlip, p.x, p.y, p.z, p.flip)) {
+      const art = this.art.get(k.thing.def.id);
+      if (!art) { void this.loadArt(k.thing.def.id); continue; }
+      const sp = new Sprite(art.tex);
+      sp.anchor.set(art.ax, art.ay);
+      sp.scale.x = k.flip ? -1 : 1;
+      sp.position.set(...toScreen(k.x, k.y, k.z));
+      sp.alpha = this.ghost.alpha;
+      sp.filters = this.ghost.filters ? [...this.ghost.filters] : null;
+      this.riderGhosts.addChild(sp);
+    }
   }
 
   /** ?grid in the URL: outline every surface, to check art against the grid. */
@@ -277,6 +353,34 @@ export function readAlpha(tex: Texture): Uint8ClampedArray {
   const a = new Uint8ClampedArray(w * h);
   for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];
   return a;
+}
+
+/** The open spaces inside a thing (between its inner shelves), in world cells. */
+function innerBoxes(t: Thing): Box3[] {
+  const [, , sz] = t.def.size;
+  const out: Box3[] = [];
+  const inner = t.def.frames.filter((f) => f.plane === 'floor' && f.pos[2] < sz);
+  for (const f of inner) {
+    const above = t.def.frames.filter((g) => g.plane === 'floor' && g.pos[2] > f.pos[2]).map((g) => g.pos[2]);
+    const top = Math.min(sz, ...above);
+    let [fx, fy] = [f.pos[0], f.pos[1]];
+    let [wx, wy] = [f.space[0], f.space[1]];
+    if (t.flip) { [fx, fy] = [fy, fx]; [wx, wy] = [wy, wx]; }
+    out.push({ x0: t.x + fx, y0: t.y + fy, z0: t.z + f.pos[2], x1: t.x + fx + wx, y1: t.y + fy + wy, z1: t.z + top });
+  }
+  return out;
+}
+
+/** Screen outline of a box: its six silhouette corners. */
+function hexagon(b: Box3): number[] {
+  return [
+    toScreen(b.x0, b.y0, b.z1), toScreen(b.x0, b.y1, b.z1), toScreen(b.x0, b.y1, b.z0),
+    toScreen(b.x1, b.y1, b.z0), toScreen(b.x1, b.y0, b.z0), toScreen(b.x1, b.y0, b.z1),
+  ].flat();
+}
+
+function within(a: Box3, b: Box3) {
+  return a.x0 >= b.x0 && a.x1 <= b.x1 && a.y0 >= b.y0 && a.y1 <= b.y1 && a.z0 >= b.z0 && a.z1 <= b.z1;
 }
 
 function boxOf(t: Thing): Box3 {

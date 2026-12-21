@@ -51,7 +51,7 @@ export class UI {
   private bindPad() {
     const hold = new Map<string, number>();
     document.querySelectorAll<HTMLButtonElement>('#pad [data-a]').forEach((b) => {
-      const a = b.dataset.a as Parameters<Input['action']>[0];
+      const a = b.dataset.a as string;
       const fire = () => { this.pad(a); navigator.vibrate?.(8); };
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -66,6 +66,7 @@ export class UI {
         b.classList.remove('down');
         window.clearTimeout(hold.get(a));
         if (a === 'interact') this.pad('interactUp');
+        if (a === 'run') this.pad('runUp');
       };
       b.addEventListener('pointerup', up);
       b.addEventListener('pointerleave', up);

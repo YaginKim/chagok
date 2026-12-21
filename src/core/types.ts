@@ -25,6 +25,8 @@ export interface ItemDef {
   categories: string[];
   stack: boolean;
   clean: boolean;
+  /** the item showing its other side (back view), for four-way turning */
+  turn?: string | null;
 }
 
 /** How a room uses an item: Korean name, tags and behaviour flags. */
