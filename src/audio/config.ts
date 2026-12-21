@@ -132,3 +132,10 @@ export async function uploadTrack(file: File, name: string, kind: 'bgm' | 'amb' 
 export async function publishConfig(c: SoundConfig) {
   await putFile(CONFIG_PATH, utf8ToBase64(JSON.stringify(c, null, 2) + '\n'), '관리자 페이지: 소리 설정 저장');
 }
+
+/** Check that the token can write to the repository (admin page "연결 확인"). */
+export async function checkToken() {
+  const r = await api('');
+  if (r.status === 404) throw new Error(explain(404));
+  if (!r.body?.permissions?.push) throw new Error('토큰으로 저장소를 볼 수는 있지만 쓸 권한이 없어요. Contents를 "Read and write"로 바꿔 주세요.');
+}
