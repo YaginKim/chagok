@@ -36,10 +36,10 @@ export function setupTitle(onFirstTouch: () => void, onStart: () => void) {
   };
   timer = window.setTimeout(puff, 900);
 
-  // music may only start once the player has touched the page
+  // music may only start once the player has touched the page: try now, and on every touch
   const touch = () => onFirstTouch();
-  screen.addEventListener('pointerdown', touch, { once: true });
-  window.addEventListener('keydown', touch, { once: true });
+  screen.addEventListener('pointerdown', touch);
+  window.addEventListener('keydown', touch);
 
   const start = () => {
     onFirstTouch();
@@ -47,6 +47,7 @@ export function setupTitle(onFirstTouch: () => void, onStart: () => void) {
     screen.classList.add('hide');
     window.setTimeout(() => screen.remove(), 600);
     window.removeEventListener('keydown', key);
+    window.removeEventListener('keydown', touch);
     onStart();
   };
   const key = (e: KeyboardEvent) => {
