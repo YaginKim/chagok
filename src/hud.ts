@@ -3,6 +3,7 @@ import { shops, wareName, type Shop } from './world/shops';
 import { saveGlobal, type GlobalState } from './world/state';
 import type { BuildingSpec } from './world/town';
 import { eul, eun } from './josa';
+import type { Sfx } from './audio/sound';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const ART = 'licensed/sprites/';
@@ -23,6 +24,7 @@ export class Hud {
   onTakeFromBag: (def: string) => void = () => {};
   onEnterNear: () => void = () => {};
   onExit: () => void = () => {};
+  sfx: (name: Sfx) => void = () => {};
 
   constructor(private g: GlobalState, private toast: (text: string, kind?: 'good' | 'info' | 'warn') => void) {
     $('#btn-bag').onclick = () => this.toggleBag();
@@ -97,6 +99,7 @@ export class Hud {
   showSoon(name: string) {
     $('#soon-place').textContent = eun(name);
     $('#soon').classList.add('open');
+    this.sfx('pop');
     ($('#soon-ok') as HTMLButtonElement).focus();
   }
 
@@ -123,8 +126,9 @@ export class Hud {
       const btn = card.querySelector('button')!;
       btn.textContent = `${w.price}원`;
       btn.onclick = () => {
-        if (this.g.money < w.price) return this.toast(`돈이 ${w.price - this.g.money}원 모자라요. 방을 정리하면 돈을 받아요!`, 'warn');
+        if (this.g.money < w.price) return this.sfx('bad'), this.toast(`돈이 ${w.price - this.g.money}원 모자라요. 방을 정리하면 돈을 받아요!`, 'warn');
         this.g.money -= w.price;
+        this.sfx('buy');
         this.addToBag(w.def);
         this.toast(`${eul(w.name)} 샀어요! 보관함에 들어갔어요.`, 'good');
         this.refreshShopButtons(shop);
@@ -135,6 +139,7 @@ export class Hud {
     }
     this.refreshShopButtons(shop);
     $('#shop').classList.add('open');
+    this.sfx('door');
     this.closeBag();
   }
 
@@ -179,6 +184,7 @@ export class Hud {
       list.appendChild(card);
     }
     $('#bag').classList.add('open');
+    this.sfx('click');
   }
 
   closeBag() {

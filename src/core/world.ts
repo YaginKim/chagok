@@ -5,7 +5,7 @@ export interface Rect { x0: number; x1: number; y0: number; y1: number }
 
 export interface Snapshot {
   nextUid: number;
-  things: { uid: number; si: number; x: number; y: number; z: number; flip: boolean; contents?: number[] }[];
+  things: { uid: number; si: number; x: number; y: number; z: number; flip: boolean; contents?: number[]; def?: string }[];
 }
 
 export interface RuleState {
@@ -33,6 +33,29 @@ export function planeOf(def: ItemDef, flip: boolean): Plane {
   return flip ? swapPlane(def.plane) : def.plane;
 }
 
+/** A thing carried along on top of the held thing, relative to it as it faced when picked up. */
+export interface Carried {
+  thing: Thing;
+  rel: Vec3;
+  flip: boolean;
+}
+
+/**
+ * Where carried things end up when their base lands at (x, y, z) facing `flip`.
+ * Turning the base mirrors it across its diagonal, which swaps x and y of
+ * everything on it and turns each of them as well.
+ */
+export function carriedPoses(carried: Carried[], baseFlip0: boolean, x: number, y: number, z: number, flip: boolean) {
+  const turned = flip !== baseFlip0;
+  return carried.map((c) => ({
+    thing: c.thing,
+    x: x + (turned ? c.rel[1] : c.rel[0]),
+    y: y + (turned ? c.rel[0] : c.rel[1]),
+    z: z + c.rel[2],
+    flip: turned ? !c.flip : c.flip,
+  }));
+}
+
 export class World {
   things: Thing[] = [];
   nextUid = 1;
@@ -40,6 +63,9 @@ export class World {
   holes: Rect[] = [];
   /** dust count at the start, for the cleaning rule */
   initialDust = 0;
+  /** things riding on the held thing (checked together with it) */
+  carried: Carried[] = [];
+  carriedBaseFlip = false;
 
   constructor(
     public specs: ThingSpec[],
@@ -181,6 +207,9 @@ export class World {
     }
     const occ = this.occupancy(exclude);
     for (const [a, b, c] of this.cellsAt(t, x, y, z, flip)) if (occ.has(key(a, b, c))) return { ...p, reason: '다른 물건과 겹쳐요' };
+    for (const k of carriedPoses(this.carried, this.carriedBaseFlip, x, y, z, flip)) {
+      for (const [a, b, c] of this.cellsAt(k.thing, k.x, k.y, k.z, k.flip)) if (occ.has(key(a, b, c))) return { ...p, reason: '위에 올린 물건이 다른 물건과 겹쳐요' };
+    }
     return { ...p, ok: true };
   }
 
@@ -250,6 +279,13 @@ export class World {
     return this.check(t, x, y, s.z0, flip, s, [t]);
   }
 
+  /** The other side of an item (front ↔ back view), when the art has one. */
+  otherSide(def: ItemDef): ItemDef | null {
+    if (def.turn && this.defs[def.turn]) return this.defs[def.turn];
+    const back = Object.values(this.defs).find((d) => d.turn === def.id);
+    return back ?? null;
+  }
+
   // ---------- rules ----------
 
   restsOnTag(t: Thing, tag: string): boolean {
@@ -286,7 +322,11 @@ export class World {
   snapshot(): Snapshot {
     return {
       nextUid: this.nextUid,
-      things: this.things.map((t) => ({ uid: t.uid, si: t.si, x: t.x, y: t.y, z: t.z, flip: t.flip, contents: t.contents ? [...t.contents] : undefined })),
+      things: this.things.map((t) => ({
+        uid: t.uid, si: t.si, x: t.x, y: t.y, z: t.z, flip: t.flip, contents: t.contents ? [...t.contents] : undefined,
+        // turned to its back view
+        def: t.def.id !== t.spec.def ? t.def.id : undefined,
+      })),
     };
   }
 
@@ -294,7 +334,8 @@ export class World {
     this.nextUid = s.nextUid;
     this.things = s.things.map((o) => {
       const spec = this.specs[o.si];
-      return { uid: o.uid, si: o.si, spec, def: this.defs[spec.def], x: o.x, y: o.y, z: o.z, flip: o.flip, contents: o.contents ? [...o.contents] : undefined };
+      const def = (o.def && this.defs[o.def]) || this.defs[spec.def];
+      return { uid: o.uid, si: o.si, spec, def, x: o.x, y: o.y, z: o.z, flip: o.flip, contents: o.contents ? [...o.contents] : undefined };
     });
   }
 }

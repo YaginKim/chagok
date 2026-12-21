@@ -28,6 +28,7 @@ export class WorldScene {
   private playerObj!: Obj;
   private keys = new Set<string>();
   private pad: { dir: PadDir; until: number } | null = null;
+  private padRun = false;
   private path: [number, number][] = [];
   private enterOnArrive: BuildingSpec | null = null;
   private anim = 0;
@@ -115,7 +116,9 @@ export class WorldScene {
 
   /** On-screen pad and the shared A button. */
   action(a: string) {
+    if (a === 'runUp') { this.padRun = false; return; }
     if (!this.active) return;
+    if (a === 'run') { this.padRun = true; return; }
     if (a === 'up' || a === 'down' || a === 'left' || a === 'right') {
       this.pad = { dir: a, until: performance.now() + 200 };
       this.path = [];
@@ -131,13 +134,15 @@ export class WorldScene {
   }
 
   private keyDown(e: KeyboardEvent) {
-    if (!this.active || (e.target as HTMLElement)?.tagName === 'INPUT') return;
+    if (!this.active || ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON'].includes((e.target as HTMLElement)?.tagName)) return;
     const move = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'];
     if (move.includes(e.code)) {
       e.preventDefault();
       this.keys.add(e.code);
       this.path = [];
       this.enterOnArrive = null;
+    } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+      this.keys.add(e.code);
     } else if (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyE') {
       e.preventDefault();
       if (this.near) this.onEnter(this.near);
@@ -232,8 +237,9 @@ export class WorldScene {
     }
     const len = Math.hypot(wx, wy);
     const moving = len > 0;
+    const running = this.padRun || k.has('ShiftLeft') || k.has('ShiftRight');
     if (moving) {
-      const step = Math.min(SPEED * dt, this.path.length && !(sx || sy) ? len : Infinity);
+      const step = Math.min(SPEED * (running ? 1.9 : 1) * dt, this.path.length && !(sx || sy) ? len : Infinity);
       const nx = this.player.x + (wx / len) * step;
       const ny = this.player.y + (wy / len) * step;
       if (this.free(nx, this.player.y)) this.player.x = nx;
@@ -241,7 +247,7 @@ export class WorldScene {
       this.front = wx + wy > 0.01 ? true : wx + wy < -0.01 ? false : this.front;
       const screenX = wy - wx;
       if (Math.abs(screenX) > 0.01) this.faceRight = screenX > 0;
-      this.anim += dt * 12;
+      this.anim += dt * (running ? 20 : 12);
       this.onMove(this.player.x, this.player.y);
     }
     const set = this.front ? this.frames.front : this.frames.back;

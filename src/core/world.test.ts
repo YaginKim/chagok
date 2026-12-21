@@ -62,14 +62,50 @@ describe.skipIf(!hasArt)('bedroom', () => {
     expect(clear).toBe(1);
   });
 
-  it('blocks picking up a thing with something on top', () => {
+  it('picking up furniture carries what rests on it', () => {
     const g = new Game(bedroom, defs);
-    const shirt = g.world.things.find((t) => t.spec.name === '카키색 셔츠')!;
-    expect(moveOnto(g, shirt, '서랍장')).toBe(true);
-    const other = g.world.things.find((t) => t.spec.name === '하늘색 셔츠')!;
-    expect(moveOnto(g, other, '서랍장')).toBe(true);
-    g.use(g.world.things.find((t) => t.spec.name === '카키색 셔츠')!);
-    expect(g.held).toBeNull();
+    const shelf = g.world.things.find((t) => t.spec.name === '책장')!;
+    const book = g.world.things.find((t) => t.spec.name === '진홍색 책')!;
+    expect(moveOnto(g, book, '책장')).toBe(true);
+    const placedBook = g.world.things.find((t) => t.uid === book.uid)!;
+    const rel = [placedBook.x - shelf.x, placedBook.y - shelf.y, placedBook.z - shelf.z];
+    g.use(g.world.things.find((t) => t.uid === shelf.uid)!);
+    expect(g.held?.thing.uid).toBe(shelf.uid);
+    expect(g.world.carried.map((c) => c.thing.uid)).toEqual([book.uid]);
+    // put the bookcase down somewhere else on the floor, facing the same way
+    expect(placeHeldOnto(g, '*floor')).toBe(true);
+    const s2 = g.world.things.find((t) => t.uid === shelf.uid)!;
+    const b2 = g.world.things.find((t) => t.uid === book.uid)!;
+    expect([b2.x - s2.x, b2.y - s2.y, b2.z - s2.z]).toEqual(rel);
+    expect(g.rules.find((r) => r.rule.id === 'books')!.done).toBe(1);
+  });
+
+  it('turning furniture turns what rides on it', () => {
+    const g = new Game(bedroom, defs);
+    const desk = g.world.things.find((t) => t.spec.name === '책상')!;
+    const flip0 = desk.flip;
+    g.use(desk);
+    const riders = g.world.carried.length;
+    expect(riders).toBeGreaterThan(0);
+    g.flip = !g.flip;
+    // find a free floor spot for the turned desk
+    const h = g.held!.thing;
+    let ok = false;
+    for (const s of g.world.surfaces([h]).filter((s) => g.world.get(s.owner)?.spec.shell && s.plane === 'floor'))
+      for (let x = s.x0; x < s.x1 && !ok; x++)
+        for (let y = s.y0; y < s.y1 && !ok; y++) {
+          const p = g.world.check(h, x, y, s.z0, !flip0, s, [h]);
+          if (p.ok) { g.target = p; ok = g.place(); }
+        }
+    expect(ok).toBe(true);
+    const d2 = g.world.things.find((t) => t.uid === desk.uid)!;
+    expect(d2.flip).toBe(!flip0);
+    for (const t of g.world.things.filter((t) => g.world.restingOn(t) === desk.uid)) {
+      // still on the desk top, inside its footprint
+      const [w, d] = d2.flip ? [d2.def.size[1], d2.def.size[0]] : [d2.def.size[0], d2.def.size[1]];
+      expect(t.x >= d2.x && t.y >= d2.y && t.x < d2.x + w && t.y < d2.y + d).toBe(true);
+    }
+    expect(g.world.things.filter((t) => g.world.restingOn(t) === desk.uid).length).toBe(riders);
   });
 
   it('undo returns the last move', () => {
@@ -136,5 +172,31 @@ describe.skipIf(!hasArt || !defs['10195'])('bag', () => {
     const g2 = new Game(bedroom, defs);
     g2.load(JSON.parse(JSON.stringify(data)));
     expect(g2.world.things.find((t) => t.def.id === '10195')?.spec.bought).toBe(true);
+  });
+});
+
+describe.skipIf(!hasArt || !defs['31204'])('turning', () => {
+  it('things with a back view turn through all four sides', () => {
+    const g = new Game(bedroom, defs);
+    const lamp = g.world.things.find((t) => t.spec.name === '스탠드')!;
+    g.use(lamp);
+    const seen: string[] = [];
+    for (let i = 0; i < 4; i++) { seen.push(`${g.held!.thing.def.id}:${g.flip}`); g.rotate(); }
+    expect(new Set(seen).size).toBe(4);
+    expect(`${g.held!.thing.def.id}:${g.flip}`).toBe(seen[0]);
+  });
+
+  it('a turned thing keeps its back view through save and load', () => {
+    const g = new Game(bedroom, defs);
+    const lamp = g.world.things.find((t) => t.spec.name === '스탠드')!;
+    g.use(lamp);
+    g.rotate(); g.rotate();
+    const back = g.held!.thing.def.id;
+    expect(back).not.toBe('188');
+    expect(placeHeldOnto(g, '*floor')).toBe(true);
+    const g2 = new Game(bedroom, defs);
+    g2.load(JSON.parse(JSON.stringify(g.saveData())));
+    expect(g2.world.things.find((t) => t.uid === lamp.uid)!.def.id).toBe(back);
+    expect(g2.rules.find((r) => r.rule.id === 'study')).toBeTruthy();
   });
 });

@@ -11,6 +11,10 @@ import { buildings, type BuildingSpec } from './world/town';
 import { loadGlobal, rewardFor, saveGlobal } from './world/state';
 import { wareName } from './world/shops';
 import * as store from './save';
+import { Sound } from './audio/sound';
+import { loadBuiltIn, loadConfig } from './audio/config';
+import { Admin } from './admin';
+import { setupTitle } from './title';
 import type { ItemDef } from './core/types';
 
 // Licensed classroom-only art lives in public/licensed/ (never committed).
@@ -60,10 +64,22 @@ async function boot() {
   }, pad);
   const hud = new Hud(global, (t, k) => ui.toast(t, k));
 
+  // ---------- sound ----------
+  const sound = new Sound();
+  const builtIn = await loadBuiltIn(ART);
+  sound.setCatalog(builtIn, await loadConfig(builtIn));
+  hud.sfx = (n) => sound.sfx(n);
+  game.on('sfx', ({ name }) => sound.sfx(name));
+  new Admin(sound, builtIn, (t, k) => ui.toast(t, k));
+  bindSoundSettings(sound);
+  bindFullscreen();
+
   const home = buildings.find((b) => b.key === 'home')!;
 
   const goWorld = (from?: BuildingSpec) => {
     if (game.held) game.cancel();
+    if (from) sound.sfx('door');
+    sound.play('town');
     scene = 'world';
     input.enabled = false;
     r.visible = false;
@@ -73,6 +89,8 @@ async function boot() {
   };
 
   const goRoom = () => {
+    sound.sfx('door');
+    sound.play('room');
     scene = 'room';
     town.hide();
     r.visible = true;
@@ -116,10 +134,52 @@ async function boot() {
     }
   });
 
-  goWorld();
-  town.show(global.player);
-  if (import.meta.env.DEV) Object.assign(window, { __game: game, __render: r, __town: town, __global: global });
+  sound.play('title');
+  setupTitle(() => sound.unlock(), () => {
+    goWorld();
+    town.show(global.player);
+  });
+  if (import.meta.env.DEV) Object.assign(window, { __game: game, __render: r, __town: town, __global: global, __sound: sound });
   loading.remove();
+}
+
+/** Everyone can turn each kind of sound on or off and set how loud it is. */
+function bindSoundSettings(sound: Sound) {
+  for (const k of ['bgm', 'amb', 'sfx'] as const) {
+    const on = document.getElementById(`opt-${k}`) as HTMLInputElement;
+    const vol = document.getElementById(`vol-${k}`) as HTMLInputElement;
+    on.checked = sound.prefs[k].on;
+    vol.value = String(sound.prefs[k].vol);
+    on.onchange = () => { sound.prefs[k].on = on.checked; sound.savePrefs(); };
+    vol.oninput = () => { sound.prefs[k].vol = Number(vol.value); sound.prefs[k].on = true; on.checked = true; sound.savePrefs(); };
+    vol.onchange = () => { if (k === 'sfx') sound.sfx('click'); };
+  }
+}
+
+/** Bottom-right button: full screen or window, whichever the player likes. */
+function bindFullscreen() {
+  const btn = document.getElementById('btn-fullscreen') as HTMLButtonElement;
+  type FsDoc = Document & { webkitFullscreenElement?: Element; webkitExitFullscreen?: () => void };
+  type FsEl = HTMLElement & { webkitRequestFullscreen?: () => void };
+  const doc = document as FsDoc;
+  const isFull = () => !!(doc.fullscreenElement || doc.webkitFullscreenElement);
+  const paint = () => {
+    btn.textContent = isFull() ? '🗗' : '⛶';
+    btn.title = isFull() ? '창 모드로' : '전체 화면으로';
+    btn.setAttribute('aria-label', btn.title);
+  };
+  btn.onclick = async () => {
+    try {
+      if (isFull()) await (doc.exitFullscreen?.() ?? doc.webkitExitFullscreen?.());
+      else {
+        const el = document.documentElement as FsEl;
+        await (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.());
+      }
+    } catch { /* the browser refused (for example inside a frame without permission) */ }
+  };
+  document.addEventListener('fullscreenchange', paint);
+  document.addEventListener('webkitfullscreenchange', paint);
+  paint();
 }
 
 boot();

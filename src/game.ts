@@ -1,7 +1,8 @@
-import { World, sizeOf, type RuleState, type Snapshot } from './core/world';
+import { World, carriedPoses, sizeOf, type RuleState, type Snapshot } from './core/world';
 import type { ItemDef, Placement, Thing, ThingSpec } from './core/types';
 import type { RoomDef } from './rooms/bedroom';
 import { eul, eun } from './josa';
+import type { Sfx } from './audio/sound';
 
 export interface SaveData {
   version: 1;
@@ -31,6 +32,7 @@ type Events = {
   save: SaveData;
   /** a purchased item goes back into the bag */
   bag: { def: string };
+  sfx: { name: Sfx };
 };
 
 export class Game {
@@ -69,6 +71,7 @@ export class Game {
     for (const t of this.world.things) if (t.spec.bought) this.emit('bag', { def: t.def.id });
     if (this.held?.thing.spec.bought) this.emit('bag', { def: this.held.thing.def.id });
     this.room.specs.length = this.baseSpecs;
+    this.world.carried = [];
     this.world.things = [];
     this.world.nextUid = 1;
     for (const [si, x, y, z, flip, contents] of this.room.start) this.world.add(si, x, y, z, !!flip, contents ? [...contents] : undefined);
@@ -116,12 +119,16 @@ export class Game {
   }
 
   pick(t: Thing) {
-    if (this.world.withDependents(t).length > 1) {
-      return this.emit('toast', { text: '위에 있는 물건부터 옮겨 주세요', kind: 'warn' });
-    }
     const before = this.world.snapshot();
-    this.world.remove(t);
+    // everything resting on it comes along (a bookcase with its books, a bed with its pillow)
+    const group = this.world.withDependents(t);
+    const riders = group.slice(1);
+    for (const o of group) this.world.remove(o);
+    this.world.carried = riders.map((o) => ({ thing: o, rel: [o.x - t.x, o.y - t.y, o.z - t.z], flip: o.flip }));
+    this.world.carriedBaseFlip = t.flip;
     this.held = { thing: t, before };
+    this.emit('sfx', { name: 'pick' });
+    if (riders.length) this.emit('toast', { text: `${eul(t.spec.name)} 위에 있던 물건 ${riders.length}개와 함께 들었어요`, kind: 'info' });
     this.flip = t.flip;
     this.target = null;
     this.cursor = { x: t.x + Math.floor(sizeOf(t.def, t.flip)[0] / 2), y: t.y + Math.floor(sizeOf(t.def, t.flip)[1] / 2), z: t.z };
@@ -135,6 +142,7 @@ export class Game {
     const si = box.contents?.shift();
     if (si == null) return;
     const t = this.world.make(si, box.x, box.y, box.z + box.def.size[2]);
+    this.world.carried = [];
     if (!box.contents?.length) {
       this.world.remove(box);
       this.emit('toast', { text: '빈 상자는 접어서 치웠어요', kind: 'info' });
@@ -144,6 +152,7 @@ export class Game {
     this.cursor = { x: box.x, y: box.y + 3, z: box.z };
     this.level = 0;
     if (this.mode === 'keys') this.aimAtCursor();
+    this.emit('sfx', { name: 'box' });
     this.emit('toast', { text: `상자에서 ${eul(t.spec.name)} 꺼냈어요`, kind: 'info' });
     this.emit('change', undefined);
   }
@@ -159,6 +168,7 @@ export class Game {
     }
     const before = this.world.snapshot();
     const t = this.world.make(si, this.cursor.x, this.cursor.y, 2);
+    this.world.carried = [];
     this.held = { thing: t, before, fromBag: def };
     this.flip = false;
     this.target = null;
@@ -172,6 +182,7 @@ export class Game {
   storeHeld() {
     const h = this.held;
     if (!h || !h.thing.spec.bought) return;
+    if (this.world.carried.length) return this.emit('toast', { text: '위에 올려 둔 물건을 먼저 내려 주세요', kind: 'warn' });
     // storing is not undoable, so the item can never be both in the bag and in the room
     this.history = [];
     this.held = null;
@@ -260,9 +271,21 @@ export class Game {
     this.aimAtCursor();
   }
 
+  /**
+   * Turn the held thing a quarter. Things with a back view in the art go round all four sides:
+   * front, front mirrored, back, back mirrored. Others just mirror.
+   */
   rotate() {
     if (!this.held) return;
-    this.flip = !this.flip;
+    const t = this.held.thing;
+    this.emit('sfx', { name: 'turn' });
+    const other = this.world.otherSide(t.def);
+    if (other && this.flip) {
+      t.def = other;
+      this.flip = false;
+    } else {
+      this.flip = !this.flip;
+    }
     if (this.mode === 'keys') this.aimAtCursor();
     else this.emit('change', undefined);
   }
@@ -272,10 +295,17 @@ export class Game {
     const p = this.target;
     if (!h) return false;
     if (!p || !p.ok) {
+      this.emit('sfx', { name: 'bad' });
       this.emit('toast', { text: p?.reason ?? '놓을 곳을 가리켜 주세요', kind: 'warn' });
       return false;
     }
+    this.emit('sfx', { name: 'place' });
     const t = h.thing;
+    for (const k of carriedPoses(this.world.carried, this.world.carriedBaseFlip, p.x, p.y, p.z, p.flip)) {
+      Object.assign(k.thing, { x: k.x, y: k.y, z: k.z, flip: k.flip });
+      this.world.things.push(k.thing);
+    }
+    this.world.carried = [];
     t.x = p.x; t.y = p.y; t.z = p.z; t.flip = p.flip;
     this.world.things.push(t);
     this.history.push(h.before);
@@ -290,6 +320,7 @@ export class Game {
     if (!this.held) return;
     const fromBag = this.held.fromBag;
     this.world.restore(this.held.before);
+    this.world.carried = [];
     this.held = null;
     if (fromBag) this.emit('bag', { def: fromBag });
     this.target = null;
@@ -301,6 +332,7 @@ export class Game {
     this.history.push(this.world.snapshot());
     this.world.remove(t);
     this.moves++;
+    this.emit('sfx', { name: 'clean' });
     this.afterChange(null);
   }
 
@@ -343,6 +375,7 @@ export class Game {
     for (const r of this.rules) {
       const p = prev.get(r.rule.id)!;
       if (r.ok && !p.ok) {
+        this.emit('sfx', { name: 'good' });
         this.emit('toast', { text: `${r.rule.title} 완료! ${r.rule.feedback}`, kind: 'good' });
         said = true;
       }
@@ -357,7 +390,7 @@ export class Game {
     const was = this.cleared;
     this.cleared = this.rules.every((r) => r.ok);
     this.emit('change', undefined);
-    if (this.cleared && !was) this.emit('clear', { stars: this.stars() });
+    if (this.cleared && !was) { this.emit('sfx', { name: 'clear' }); this.emit('clear', { stars: this.stars() }); }
     this.emit('save', this.saveData());
   }
 }
