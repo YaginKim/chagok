@@ -20,6 +20,18 @@
       "amb": null
     }
   },
-  "sfx": {},
+  "sfx": {
+    "pick": "sfx:s57",
+    "place": "sfx:s4",
+    "bad": "sfx:s9",
+    "good": "sfx:s48",
+    "clear": null,
+    "buy": "sfx:s48",
+    "box": "sfx:s36",
+    "door": "sfx:s25",
+    "click": "sfx:s33",
+    "pop": "sfx:s31",
+    "turn": "sfx:s6"
+  },
   "uploads": []
 }
