@@ -101,7 +101,11 @@ export class Renderer {
   }
 
   get visible() { return this.world.visible; }
-  set visible(v: boolean) { this.world.visible = v; }
+  set visible(v: boolean) {
+    this.world.visible = v;
+    // a hidden room draws no more frames: let what follows it on the page (the talk button) go away now
+    if (!v) this.onFrame();
+  }
 
   // ---------- camera ----------
 
@@ -494,10 +498,11 @@ function overlap(a: { x: number; y: number; w: number; h: number }, b: { x: numb
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-/** Painter's order: shell first (floor, then walls), then a topological sort of the rest. */
+/** Painter's order: shell first (floor, then walls), then rugs, then a topological sort of the rest. */
 function depthOrder(things: Thing[], rect: (t: Thing) => { x: number; y: number; w: number; h: number }): Thing[] {
   const shell = things.filter((t) => t.spec.shell).sort((a, b) => a.def.size[0] - b.def.size[0] || a.uid - b.uid);
-  const rest = things.filter((t) => !t.spec.shell);
+  const mats = things.filter((t) => t.spec.mat);
+  const rest = things.filter((t) => !t.spec.shell && !t.spec.mat);
   const boxes = rest.map(boxOf);
   const rects = rest.map(rect);
   const n = rest.length;
@@ -527,7 +532,7 @@ function depthOrder(things: Thing[], rect: (t: Thing) => { x: number; y: number;
     out.push(i);
     for (const j of after[i]) if (--indeg[j] === 0 && !done[j]) ready.push(j);
   }
-  return [...shell, ...out.map((i) => rest[i])];
+  return [...shell, ...mats, ...out.map((i) => rest[i])];
 }
 
 export { CELL_W, CELL_H, CELL_Z };

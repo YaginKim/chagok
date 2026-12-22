@@ -51,6 +51,8 @@ export interface ThingSpec {
   merchant?: boolean;
   /** belongs to a merchant's request */
   quest?: boolean;
+  /** a rug: lies flat, and whatever stands on it counts as on it */
+  mat?: boolean;
   /** use only these frames of the item data (by index) */
   frames?: number[];
 }

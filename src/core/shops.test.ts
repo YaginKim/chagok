@@ -26,7 +26,7 @@ function put(g: Game, owner: (t: Thing) => boolean): boolean {
 const onFloor = (t: Thing) => !!t.spec.shell;
 
 describe.skipIf(!hasArt || !defs['big-class-floor'])('default setups', () => {
-  it.each(['home-bedroom', 'school-classroom', ...ids.map((s) => `shop-${s}`)])('%s: everything stands on something and nothing overlaps', (id) => {
+  it.each(['home-bedroom', 'school-classroom', 'school-library', ...ids.map((s) => `shop-${s}`)])('%s: everything stands on something and nothing overlaps', (id) => {
     const g = new Game(getRoom(id), defs);
     const w = g.world;
     const seen = new Map<string, string>();
@@ -40,12 +40,12 @@ describe.skipIf(!hasArt || !defs['big-class-floor'])('default setups', () => {
     }
   });
 
-  it.each(['home-bedroom', 'school-classroom', ...ids.map((s) => `shop-${s}`)])('%s: the floor is 40 by 40', (id) => {
+  it.each(['home-bedroom', 'school-classroom', 'school-library', ...ids.map((s) => `shop-${s}`)])('%s: the floor is 40 by 40', (id) => {
     const g = new Game(getRoom(id), defs);
     expect(g.world.surfacesOf(g.world.things[0])[0]).toMatchObject({ x0: 0, x1: 40, y0: 0, y1: 40, z0: 0 });
   });
 
-  it.each(['home-bedroom', 'school-classroom'])('%s: small things are not hidden behind furniture', (id) => {
+  it.each(['home-bedroom', 'school-classroom', 'school-library'])('%s: small things are not hidden behind furniture', (id) => {
     const g = new Game(getRoom(id), defs);
     const w = g.world;
     const occ = w.occupancy();

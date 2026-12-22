@@ -1,11 +1,12 @@
 import type { ItemDef, ThingSpec } from '../core/types';
 import { bedroom } from './bedroom';
 import { classroom } from './classroom';
+import { library } from './library';
 import type { RoomDef, StartRow } from './room';
 import { shopRooms } from './shops';
 
 /** Every room the player can walk into, by id, as it is set up in the code. */
-const built: Record<string, RoomDef> = Object.fromEntries([bedroom, classroom, ...shopRooms].map((r) => [r.id, r]));
+const built: Record<string, RoomDef> = Object.fromEntries([bedroom, classroom, library, ...shopRooms].map((r) => [r.id, r]));
 
 /** A default setup saved from the admin's decorate mode. */
 export interface RoomLayout {
