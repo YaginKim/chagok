@@ -74,7 +74,7 @@ describe.skipIf(!hasArt)('bedroom', () => {
     expect(g.held?.thing.uid).toBe(shelf.uid);
     expect(g.world.carried.map((c) => c.thing.uid)).toEqual([book.uid]);
     // put the bookcase down somewhere else on the floor, facing the same way
-    expect(placeHeldOnto(g, '*floor')).toBe(true);
+    expect(placeHeldOnto(g, '*floor', [shelf.flip])).toBe(true);
     const s2 = g.world.things.find((t) => t.uid === shelf.uid)!;
     const b2 = g.world.things.find((t) => t.uid === book.uid)!;
     expect([b2.x - s2.x, b2.y - s2.y, b2.z - s2.z]).toEqual(rel);
@@ -120,7 +120,7 @@ describe.skipIf(!hasArt)('bedroom', () => {
   });
 });
 
-function placeHeldOnto(g: Game, targetTag: string): boolean {
+function placeHeldOnto(g: Game, targetTag: string, flips = [false, true]): boolean {
   const h = g.held!.thing;
   for (const s of g.world.surfaces([h])) {
     const owner = g.world.get(s.owner)!;
@@ -131,7 +131,7 @@ function placeHeldOnto(g: Game, targetTag: string): boolean {
     for (let x = s.x0; x <= Math.max(s.x0, s.x1); x++)
       for (let y = s.y0; y <= Math.max(s.y0, s.y1); y++)
         for (let z = s.z0; z <= Math.max(s.z0, s.z1); z++)
-          for (const flip of [false, true]) {
+          for (const flip of flips) {
             const p = g.world.check(h, x, y, z, flip, s, [h]);
             if (p.ok) { g.target = p; return g.place(); }
           }

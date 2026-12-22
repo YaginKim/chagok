@@ -1,4 +1,4 @@
-﻿"""Stretch the original's room floors and walls into much bigger rooms by repeating their
+"""Stretch the original's room floors and walls into much bigger rooms by repeating their
 own middle cells (whole-cell shifts, so every pixel stays an original pixel).
 Writes public/licensed/sprites/big-*.png and adds them to items.json (git-ignored).
 
@@ -105,6 +105,64 @@ for name, r in ROOMS.items():
             frame = {'plane': 'wallY', 'space': [0, N, fh], 'pos': [1, s0, fz]}
             size = [1, N + 1, 12]
         save(f'big-{name}-{side}', out, ox2, oy2, size, frame)
+
+
+
+# ---------- the player's own room ----------
+# Its floor has a stair hole and its walls are 22 cells high, so it needs its own mapping:
+# the hole's part of the floor is never copied and the walls lose the plain middle of their height.
+NX, NY, WALL, CUT = 30, 28, 12, 10
+OFF = 0.44  # the floor is drawn this much of a cell lower than its origin says
+
+
+def around(v, a, b):
+    """whole cells to step back so that v lands in a..b, whatever v is"""
+    return np.floor((v - a) / (b - a)) * (b - a)
+
+
+d, im, ox, oy = load('30443')
+z = d['addFarmes'][0]['PosOffset']['z']
+
+
+def home_shift(sx, sy):
+    s, t = (sy + z * 9) / 4, sx / 8
+    x, y = (s - t) / 2, (s + t) / 2
+    e = N + 1
+    over = x > e
+    y, x = np.where(over, t + e, y), np.where(over, e, x)
+    over = y > e
+    x, y = np.where(over, e - t, x), np.where(over, e, y)
+    front_x, front_y = x >= N - 1 + OFF, y >= N - 1 + OFF
+    # the front rims have a doorway and the stairs in them: copy only their plain stretches
+    kx = np.where(front_x, N - NX, np.where(x < OFF, 0, np.where(front_y, around(x, 16 + OFF, 28 + OFF), np.where(x < 1 + OFF, 0, around(x, 1 + OFF, 29 + OFF)))))
+    ky = np.where(front_y, N - NY, np.where(y < OFF, 0, np.where(front_x, around(y, 2 + OFF, 13 + OFF), np.where(y < 1 + OFF, 0, around(y, 1 + OFF, 20 + OFF)))))
+    return kx, ky
+
+
+out, ox2, oy2 = build(im, ox, oy, (8 * (N - NX), 8 * (N - NY), 4 * (2 * N - NX - NY)), home_shift)
+save('big-home-floor', out, ox2, oy2, [0, 0, 0], {'plane': 'floor', 'space': [N, N, 0], 'pos': [0, 0, z]})
+
+for side, src, n in (('left', '30441', 30), ('right', '30442', 27)):
+    d, im, ox, oy = load(src)
+    h, w = im.shape[:2]
+    py, px = np.mgrid[0:h, 0:w]
+    sx, sy = px + 0.5 - ox, py + 0.5 - oy
+    up = (8 + (-sx if side == 'left' else sx) / 2 - sy) / 9
+    low = np.where((up >= 6)[..., None], np.roll(im, CUT * 9, axis=0), im)
+    low[:CUT * 9] = 0
+    im, oy = low[CUT * 9:], oy - CUT * 9
+    g = N - (NX if side == 'left' else NY)
+    if side == 'left':
+        out, ox2, oy2 = build(im, ox, oy, (8 * g, 0, 4 * g), lambda sx, sy: (shift(1 - sx / 8, 3, n - 3, g), np.zeros_like(sx)))
+        # drawn a cell away from the floor: bring it to the floor's edge, and end it at the corner
+        ox2, oy2 = ox2 - 8, oy2 - 4
+        out[:, int(ox2 + 8):] = 0
+        save('big-home-left', out, ox2, oy2, [N + 1, 1, WALL], {'plane': 'wallX', 'space': [N, 0, WALL - 3], 'pos': [0, 1, 2]})
+    else:
+        out, ox2, oy2 = build(im, ox, oy, (0, 8 * g, 4 * g), lambda sx, sy: (np.zeros_like(sx), shift(1 + sx / 8, 3, n - 3, g)))
+        ox2, oy2 = ox2 + 8, oy2 - 4
+        out[:, :int(ox2 - 8)] = 0
+        save('big-home-right', out, ox2, oy2, [1, N + 1, WALL], {'plane': 'wallY', 'space': [0, N, WALL - 3], 'pos': [1, 0, 2]})
 
 json.dump(items, open(items_path, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 
