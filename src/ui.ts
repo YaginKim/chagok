@@ -36,8 +36,6 @@ export class UI {
     padToggle.onchange = applyPad;
     applyPad();
     this.bindPad();
-    // on a narrow phone the list would cover the room: it opens with its button
-    if (window.innerWidth <= 480) $('#rules').classList.add('collapsed');
 
     $('#btn-again').onclick = () => { $('#clear').classList.remove('open'); onReset(); };
     $('#btn-keep').onclick = () => $('#clear').classList.remove('open');
@@ -50,6 +48,13 @@ export class UI {
     r.onHeldMoved = (box) => this.dodge(box);
     input.onCleanProgress = (p, x, y) => this.cleanRing(p, x, y);
     this.render();
+  }
+
+  /** On tablets and phones the list would cover part of the room, so it starts closed there. */
+  enterRoom() {
+    if (window.innerWidth > 1100 && window.innerHeight > 600) return;
+    $('#rules').classList.add('collapsed');
+    if (this.game.rules.some((r) => !r.ok)) this.toast('할 일은 오른쪽 위 ☰ 목록에서 볼 수 있어요.', 'info');
   }
 
   /** Clear the held-item card out of the way while the held thing is over that part of the room. */

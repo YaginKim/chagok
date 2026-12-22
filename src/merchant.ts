@@ -40,7 +40,7 @@ export class Merchant {
 
   talk() {
     const shop = this.game.room.shop;
-    if (!shop || this.game.editing) return;
+    if (!shop || !this.r.visible || this.game.editing) return;
     if (this.game.held) return this.toast('들고 있는 물건을 먼저 내려놓아 주세요.', 'info');
     const who = this.game.world.things.find((t) => t.spec.merchant);
     const name = who?.spec.name ?? '주인';
@@ -107,7 +107,7 @@ export class Merchant {
   private placeBubble() {
     const el = bubble();
     const shop = this.game.room.shop;
-    const who = shop && !this.game.editing && !this.game.held && !this.hud.modalOpen ? this.game.world.things.find((t) => t.spec.merchant) : undefined;
+    const who = shop && this.r.visible && !this.game.editing && !this.game.held && !this.hud.modalOpen ? this.game.world.things.find((t) => t.spec.merchant) : undefined;
     el.hidden = !who;
     if (!who || !shop) return;
     const text = this.finished ? '🎁 보상 받기' : this.progress(shop).active ? '💬 말 걸기' : '❗ 말 걸기';

@@ -7,7 +7,9 @@ interface Art { tex: Texture; w: number; h: number; alpha: Uint8ClampedArray; L:
 interface Box { x0: number; y0: number; x1: number; y1: number; z1: number }
 interface Obj { sprite: Sprite; box: Box; art: Art; building?: BuildingSpec }
 
-const SPEED = 7; // cells per second
+// cells per second
+const WALK = 12;
+const RUN = 20;
 const ZOOMS = [1, 1.5, 2, 2.5, 3];
 // the player art faces down-left; mirror it when walking toward screen-right
 const PLAYER_FACES_LEFT = true;
@@ -206,6 +208,15 @@ export class WorldScene {
     return !this.blocked[cy * TOWN_SIZE + cx];
   }
 
+  /** Move this far in this direction, sliding along whatever is in the way. */
+  private step(dx: number, dy: number, dist: number) {
+    const len = Math.hypot(dx, dy);
+    const nx = this.player.x + (dx / len) * dist;
+    const ny = this.player.y + (dy / len) * dist;
+    if (this.free(nx, this.player.y)) this.player.x = nx;
+    if (this.free(this.player.x, ny)) this.player.y = ny;
+  }
+
   private tick(dt: number) {
     if (!this.active) return;
     dt = Math.min(dt, 0.05);
@@ -223,32 +234,31 @@ export class WorldScene {
     }
     // screen direction → grid direction (up = -x -y, right = -x +y)
     let wx = sy - sx, wy = sy + sx;
-    if (!wx && !wy && this.path.length) {
-      const [px, py] = this.path[0];
-      const dx = px - this.player.x, dy = py - this.player.y;
-      const d = Math.hypot(dx, dy);
-      if (d < 0.15) {
-        this.path.shift();
-        if (!this.path.length) {
-          this.marker.clear();
-          if (this.enterOnArrive) { const b = this.enterOnArrive; this.enterOnArrive = null; this.updateNear(); if (this.near === b) this.onEnter(b); }
-        }
-      } else { wx = dx; wy = dy; }
-    }
-    const len = Math.hypot(wx, wy);
-    const moving = len > 0;
     const running = this.padRun || k.has('ShiftLeft') || k.has('ShiftRight');
+    let left = (running ? RUN : WALK) * dt;
+    let arrived = false;
+    if (wx || wy) this.step(wx, wy, left);
+    else {
+      // follow the path for the whole step, past its points: stopping at each one would slow the walk
+      while (left > 0 && this.path.length) {
+        const dx = this.path[0][0] - this.player.x, dy = this.path[0][1] - this.player.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 0.001) { wx = dx; wy = dy; this.step(dx, dy, Math.min(left, d)); }
+        if (d <= left) { this.path.shift(); arrived = !this.path.length; }
+        left -= d;
+      }
+    }
+    const moving = !!(wx || wy);
     if (moving) {
-      const step = Math.min(SPEED * (running ? 1.9 : 1) * dt, this.path.length && !(sx || sy) ? len : Infinity);
-      const nx = this.player.x + (wx / len) * step;
-      const ny = this.player.y + (wy / len) * step;
-      if (this.free(nx, this.player.y)) this.player.x = nx;
-      if (this.free(this.player.x, ny)) this.player.y = ny;
       this.front = wx + wy > 0.01 ? true : wx + wy < -0.01 ? false : this.front;
       const screenX = wy - wx;
       if (Math.abs(screenX) > 0.01) this.faceRight = screenX > 0;
-      this.anim += dt * (running ? 20 : 12);
+      this.anim += dt * (running ? 26 : 18);
       this.onMove(this.player.x, this.player.y);
+    }
+    if (arrived) {
+      this.marker.clear();
+      if (this.enterOnArrive) { const b = this.enterOnArrive; this.enterOnArrive = null; this.updateNear(); if (this.near === b) this.onEnter(b); }
     }
     const set = this.front ? this.frames.front : this.frames.back;
     this.playerSprite.texture = moving ? set[Math.floor(this.anim) % set.length] : this.front ? this.frames.idleFront : this.frames.idleBack;

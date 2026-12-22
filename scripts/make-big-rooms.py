@@ -17,6 +17,8 @@ ROOMS = {
     'class': {'floor': ('60400', 18, 18), 'left': ('60401', 18), 'right': ('60402', 18)},
     'furniture': {'floor': ('30268', 20, 30), 'left': ('11598', 16), 'right': ('11599', 16, 1)},
     'books': {'floor': ('60400', 18, 18), 'left': ('60710', 20), 'right': ('60709', 20)},
+    # snug: these walls are drawn a cell away from the floor and are brought to its edge
+    'library': {'floor': ('12074', 18, 18), 'left': ('11189', 20), 'right': ('11190', 23, 1), 'snug': True, 'rim': 3},
     'grocery': {'floor': ('30262', 20, 30), 'left': ('60501', 21), 'right': ('60502', 18)},
 }
 
@@ -83,7 +85,8 @@ for name, r in ROOMS.items():
         over = y > ey
         x = np.where(over, ey - t, x)
         y = np.where(over, ey, y)
-        return shift(x, 1, nx - 1, dx), shift(y, 1, ny - 1, dy)
+        m = r.get('rim', 1)  # cells of rim at each edge that must not repeat
+        return shift(x, m, nx - m, dx), shift(y, m, ny - m, dy)
 
     out, ox2, oy2 = build(im, ox, oy, (8 * dx, 8 * dy, 4 * (dx + dy)), floor_shift)
     save(f'big-{name}-floor', out, ox2, oy2, [0, 0, 0], {'plane': 'floor', 'space': [N, N, 0], 'pos': [0, 0, z]})
@@ -99,11 +102,17 @@ for name, r in ROOMS.items():
             out, ox2, oy2 = build(im, ox, oy, (8 * g, 0, 4 * g), lambda sx, sy: (shift(y0 - sx / 8, 3, n - 3, g), np.zeros_like(sx)))
             frame = {'plane': 'wallX', 'space': [N, 0, fh], 'pos': [0, y0, fz]}
             size = [N + 1, 1, 12]
+            if r.get('snug'):
+                ox2, oy2 = ox2 - 8, oy2 - 4
+                out[:, int(ox2 + 8):] = 0
         else:
             s0 = r[side][2] if len(r[side]) > 2 else f['PosOffset']['y']
             out, ox2, oy2 = build(im, ox, oy, (0, 8 * g, 4 * g), lambda sx, sy: (np.zeros_like(sx), shift(1 + sx / 8 - s0, 3, n - 3, g)))
             frame = {'plane': 'wallY', 'space': [0, N, fh], 'pos': [1, s0, fz]}
             size = [1, N + 1, 12]
+            if r.get('snug'):
+                ox2, oy2 = ox2 + 8, oy2 - 4
+                out[:, :int(ox2)] = 0
         save(f'big-{name}-{side}', out, ox2, oy2, size, frame)
 
 

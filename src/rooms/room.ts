@@ -24,8 +24,8 @@ export interface RoomDef {
 export const S = (def: string, name: string, tags: string[], extra: Partial<ThingSpec> = {}): ThingSpec => ({ def, name, tags, ...extra });
 
 /** Floor and walls of a 40×40 room (made by scripts/make-big-rooms.py). They are always specs 0 to 2. */
-export function bigShell(kind: 'home' | 'class' | 'furniture' | 'books' | 'grocery'): { specs: ThingSpec[]; start: StartRow[] } {
-  const floorZ = kind === 'home' ? -2 : kind === 'furniture' || kind === 'grocery' ? -1 : 0;
+export function bigShell(kind: 'home' | 'class' | 'library' | 'furniture' | 'books' | 'grocery'): { specs: ThingSpec[]; start: StartRow[] } {
+  const floorZ = kind === 'home' || kind === 'library' ? -2 : kind === 'furniture' || kind === 'grocery' ? -1 : 0;
   const rightY = kind === 'grocery' || kind === 'home' ? 0 : -1;
   return {
     specs: [

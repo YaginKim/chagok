@@ -105,7 +105,7 @@ export class World {
 
   /** Cells a thing fills at a given pose: its box minus the open space above inner floor frames. */
   cellsAt(t: Thing, x: number, y: number, z: number, flip: boolean): Vec3[] {
-    if (t.def.clean) return [];
+    if (t.def.clean || t.spec.mat) return [];
     const [sx, sy, sz] = sizeOf(t.def, flip);
     if (sx * sy * sz === 0) return [];
     const open = new Set<string>();
@@ -160,6 +160,10 @@ export class World {
       else if (plane === 'wallX') out.push({ owner: t.uid, plane, x0, x1: x0 + wx, y0, y1: y0, z0, z1: z0 + wz });
       else out.push({ owner: t.uid, plane, x0, x1: x0, y0, y1: y0 + wy, z0, z1: z0 + wz });
     }
+    if (t.spec.mat) {
+      const [sx, sy] = sizeOf(t.def, t.flip);
+      out.push({ owner: t.uid, plane: 'floor', x0: t.x, x1: t.x + sx, y0: t.y, y1: t.y + sy, z0: t.z, z1: t.z });
+    }
     // folded clothes and other stack items take more of the same kind on top
     if (t.def.stack && t.def.frames.length === 0) {
       const [sx, sy, sz] = sizeOf(t.def, t.flip);
@@ -176,8 +180,9 @@ export class World {
   restingOn(t: Thing): number | null {
     const [sx, sy, sz] = sizeOf(t.def, t.flip);
     const plane = planeOf(t.def, t.flip);
-    for (const o of this.things) {
-      if (o === t) continue;
+    // a rug is level with the floor under it, so rugs are asked first
+    for (const o of [...this.things.filter((o) => o.spec.mat), ...this.things.filter((o) => !o.spec.mat)]) {
+      if (o === t || (o.spec.mat && t.spec.mat)) continue;
       for (const s of this.surfacesOf(o)) {
         if (s.plane !== plane) continue;
         if (plane === 'floor') {
@@ -260,7 +265,7 @@ export class World {
         y = clamp(Math.round(py - wy / 2), s.y0, s.y1 - wy);
         z = s.z0;
         dist = outside(px, py, s.x0, s.x1, s.y0, s.y1);
-        order = s.z0;
+        order = s.z0 + (this.get(s.owner)?.spec.mat ? 0.5 : 0);
       } else if (plane === 'wallY') {
         const [py, pz] = wallYPoint(sx, sy, s.x0);
         x = s.x0;

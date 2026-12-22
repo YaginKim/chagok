@@ -131,6 +131,7 @@ async function boot() {
     hud.setScene('room', `${game.room.place} · ${game.room.title}`);
     r.fit();
     ui.render();
+    ui.enterRoom();
     hud.updateMoney();
     if (returned) ui.toast(`이곳의 기본 배치가 새로워졌어요. 놓아 둔 산 물건 ${returned}개는 보관함에 넣어 두었어요.`, 'info');
     returned = 0;

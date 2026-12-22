@@ -56,7 +56,7 @@ export const buildings: BuildingSpec[] = [
   { key: 'restaurant', def: '30275', name: '음식점', kind: 'rooms', rooms: [{ name: '중식당' }, { name: '레스토랑' }, { name: '한식 뷔페' }], x: 112, y: 62, door: 'x' },
   {
     key: 'school', def: '10001', name: '학교', kind: 'rooms',
-    rooms: [{ name: '교실', room: 'school-classroom' }, { name: '도서실' }, { name: '과학실' }, { name: '강당' }, { name: '급식실' }, { name: '가사실' }], x: 8, y: 30, door: 'x' },
+    rooms: [{ name: '교실', room: 'school-classroom' }, { name: '도서실', room: 'school-library' }, { name: '과학실' }, { name: '강당' }, { name: '급식실' }, { name: '가사실' }], x: 8, y: 30, door: 'x' },
   { key: 'workshop', def: '30078', name: '작업장', kind: 'soon', x: 126, y: 108, door: 'x' },
   { key: 'museum', def: '10415', name: '박물관', kind: 'soon', x: 120, y: 12, door: 'x' },
 ];

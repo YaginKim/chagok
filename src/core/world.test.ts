@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { Game } from '../game';
 import { bedroom } from '../rooms/bedroom';
 import { classroom } from '../rooms/classroom';
+import { library } from '../rooms/library';
 import type { ItemDef, Thing } from './types';
 
 const path = 'public/licensed/items.json';
@@ -267,5 +268,58 @@ describe.skipIf(!hasArt || !defs['60400'])('classroom', () => {
     g.setRoom(bedroom);
     expect(g.world.things.length).toBe(bedroomCount);
     expect(bedroom.specs.length).toBe(32);
+  });
+});
+
+describe.skipIf(!hasArt || !defs['big-library-floor'])('library', () => {
+  const start = () => new Game(library, defs);
+
+  it('starts with every rule open and can be tidied completely', () => {
+    const g = start();
+    expect(g.rules.filter((r) => r.ok).map((r) => r.rule.title)).toEqual([]);
+    let clear = 0;
+    g.on('clear', () => clear++);
+    for (let i = 0; i < 10; i++) {
+      const box = g.world.things.find((t) => t.spec.box);
+      if (!box) break;
+      g.use(box);
+      expect(placeHeldOnto(g, '*wall')).toBe(true);
+    }
+    for (const r of library.rules.filter((r) => r.kind === 'on' || r.kind === 'bin'))
+      for (const t of g.world.things.filter((t) => t.spec.tags.includes(r.item!)))
+        expect(moveOnto(g, t, r.target ?? '쓰레기통'), `${t.spec.name} → ${r.target}`).toBe(true);
+    for (const d of g.world.things.filter((t) => t.def.clean)) g.clean(d);
+    expect(g.rules.filter((r) => !r.ok).map((r) => r.rule.title)).toEqual([]);
+    expect(clear).toBe(1);
+  });
+
+  it('a book on the shelf of another colour does not count', () => {
+    const g = start();
+    const red = () => g.world.things.find((t) => t.spec.tags.includes('빨간 책'))!;
+    const done = () => g.rules.find((r) => r.rule.id === 'red')!.done;
+    expect(moveOnto(g, red(), '파란 책장')).toBe(true);
+    expect(done()).toBe(0);
+    const moved = g.world.things.find((t) => g.world.restsOnTag(t, '파란 책장'))!;
+    expect(moveOnto(g, moved, '빨간 책장')).toBe(true);
+    expect(done()).toBe(1);
+  });
+
+  it('things stand on the rug, and moving the rug takes them along', () => {
+    const g = start();
+    const [rug, seat] = ['러그', '빈백'].map((k) => g.world.things.find((t) => t.spec.tags.includes(k))!.uid);
+    const at = (u: number) => g.world.get(u)!;
+    expect(moveOnto(g, at(seat), '러그')).toBe(true);
+    expect([at(seat).z, g.world.restingOn(at(seat))]).toEqual([at(rug).z, rug]);
+    const from = [at(rug).x, at(rug).y], rel = [at(seat).x - from[0], at(seat).y - from[1]];
+    g.use(at(rug));
+    const held = g.held!.thing;
+    const floor = g.world.surfaces([held]).find((s) => g.world.get(s.owner)!.spec.shell && s.plane === 'floor')!;
+    const spot = [...Array(29 * 29).keys()]
+      .map((i) => g.world.check(held, i % 29, Math.floor(i / 29), 0, false, floor, [held]))
+      .find((p) => p.ok && p.x !== from[0])!;
+    g.target = spot;
+    expect(g.place()).toBe(true);
+    expect([at(rug).x, at(rug).y]).toEqual([spot.x, spot.y]);
+    expect([at(seat).x - spot.x, at(seat).y - spot.y]).toEqual(rel);
   });
 });
