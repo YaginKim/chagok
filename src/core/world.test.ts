@@ -240,6 +240,23 @@ describe.skipIf(!hasArt || !defs['60400'])('classroom', () => {
     expect(clear).toBe(1);
   });
 
+  it('trash put in the bin is gone, counted, and undo brings it back', () => {
+    const g = new Game(classroom, defs);
+    const rule = () => g.rules.find((r) => r.rule.id === 'trash')!;
+    const count = g.world.things.length;
+    const paper = g.world.things.find((t) => t.spec.tags.includes('쓰레기'))!;
+    expect(moveOnto(g, paper, '쓰레기통')).toBe(true);
+    expect(g.world.get(paper.uid)).toBeUndefined();
+    expect([rule().done, rule().total]).toEqual([1, 3]);
+    // still counted after saving and loading
+    const g2 = new Game(classroom, defs);
+    g2.load(JSON.parse(JSON.stringify(g.saveData())));
+    expect(g2.rules.find((r) => r.rule.id === 'trash')!.done).toBe(1);
+    g.undo();
+    expect(g.world.things.length).toBe(count);
+    expect(rule().done).toBe(0);
+  });
+
   it('switching rooms keeps each room to its own things', () => {
     const g = new Game(bedroom, defs);
     const bedroomCount = g.world.things.length;

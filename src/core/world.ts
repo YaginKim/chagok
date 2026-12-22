@@ -17,6 +17,12 @@ export interface RuleState {
   wrong: number[];
 }
 
+/** Things with this tag disappear when they are put in a bin, in every room. */
+export const TRASH = '쓰레기';
+export const BIN = '쓰레기통';
+/** items that are bins wherever they stand, also when bought in a shop */
+const BIN_DEFS = new Set(['903']);
+
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
 export function swapPlane(p: Plane): Plane {
@@ -63,6 +69,8 @@ export class World {
   holes: Rect[] = [];
   /** dust count at the start, for the cleaning rule */
   initialDust = 0;
+  /** pieces of trash at the start (boxes included), for counting what was thrown away */
+  initialTrash = 0;
   /** things riding on the held thing (checked together with it) */
   carried: Carried[] = [];
   carriedBaseFlip = false;
@@ -213,6 +221,30 @@ export class World {
     return { ...p, ok: true };
   }
 
+  /**
+   * A floor spot for a new thing where it neither touches nor hides behind anything.
+   * The view runs along (+x, +y, +z), so the cells on that line must be empty too.
+   */
+  freeSpot(def: ItemDef, random: () => number = Math.random): Vec3 | null {
+    const shell = this.things.find((t) => t.spec.shell && t.def.size[0] === 0);
+    const s = shell && this.surfacesOf(shell)[0];
+    if (!s) return null;
+    const [w, d] = def.size;
+    const occ = this.occupancy();
+    const dust = this.things.filter((t) => t.def.clean);
+    const seen = (x: number, y: number) => {
+      for (let i = -1; i <= w; i++) for (let j = -1; j <= d; j++) for (let k = 0; k < 4; k++) if (occ.has(key(x + i, y + j, s.z0 + k))) return false;
+      for (let i = 0; i < w; i++) for (let j = 0; j < d; j++) for (let k = 1; k <= 12; k++) for (let v = 0; v <= k; v++) if (occ.has(key(x + i + k, y + j + k, s.z0 + v))) return false;
+      return !dust.some((t) => x < t.x + 3 && t.x < x + w + 1 && y < t.y + 3 && t.y < y + d + 1);
+    };
+    for (let n = 0; n < 600; n++) {
+      const x = s.x0 + 1 + Math.floor(random() * (s.x1 - s.x0 - w - 1));
+      const y = s.y0 + 1 + Math.floor(random() * (s.y1 - s.y0 - d - 1));
+      if (!this.holes.some((h) => x < h.x1 && x + w > h.x0 && y < h.y1 && y + d > h.y0) && seen(x, y)) return [x, y, s.z0];
+    }
+    return null;
+  }
+
   /** Best placement for a held thing under a screen point (pixels in world space). */
   placeAtScreen(t: Thing, sx: number, sy: number, flip: boolean): Placement {
     const exclude = [t];
@@ -299,6 +331,20 @@ export class World {
     return false;
   }
 
+  isTrash(t: Thing): boolean {
+    return t.spec.tags.includes(TRASH);
+  }
+
+  isBin(t: Thing): boolean {
+    return t.spec.tags.includes(BIN) || BIN_DEFS.has(t.spec.def);
+  }
+
+  /** Trash left in the room, still packed in boxes included. */
+  trashLeft(): number {
+    return this.things.filter((t) => this.isTrash(t)).length
+      + this.things.flatMap((t) => t.contents ?? []).filter((si) => this.specs[si].tags.includes(TRASH)).length;
+  }
+
   evaluate(rules: RuleSpec[]): RuleState[] {
     return rules.map((rule) => {
       if (rule.kind === 'clean') {
@@ -306,7 +352,18 @@ export class World {
         const total = Math.max(this.initialDust, left.length);
         return { rule, total, done: total - left.length, ok: left.length === 0, wrong: left.map((t) => t.uid) };
       }
+      if (rule.kind === 'bin') {
+        const left = this.trashLeft();
+        const total = Math.max(this.initialTrash, left);
+        return { rule, total, done: total - left, ok: left === 0, wrong: this.things.filter((t) => this.isTrash(t)).map((t) => t.uid) };
+      }
       const tag = rule.item!;
+      if (rule.kind === 'unpack') {
+        const out = this.things.filter((t) => t.spec.tags.includes(tag)).length;
+        const boxes = this.things.filter((t) => t.contents?.some((si) => this.specs[si].tags.includes(tag)));
+        const packed = boxes.flatMap((t) => t.contents!).filter((si) => this.specs[si].tags.includes(tag)).length;
+        return { rule, total: out + packed, done: out, ok: packed === 0, wrong: boxes.map((t) => t.uid) };
+      }
       const placed = this.things.filter((t) => t.spec.tags.includes(tag));
       const inBoxes = this.things.flatMap((t) => t.contents ?? []).filter((si) => this.specs[si].tags.includes(tag)).length;
       const good = placed.filter((t) =>

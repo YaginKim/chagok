@@ -4,15 +4,19 @@
 //
 // Class names here avoid the "ad-" prefix: ad blockers hide elements named like ads.
 import type { Scene, Sfx, Sound, SoundConfig, Track } from './audio/sound';
-import { SCENE_NAMES, SFX_NAMES, checkToken, clearLocal, getToken, hasLocal, publishConfig, saveLocal, setToken, uploadTrack } from './audio/config';
+import { SCENE_NAMES, SFX_NAMES, clearLocal, hasLocal, publishConfig, saveLocal, uploadTrack } from './audio/config';
+import { checkToken, getToken, setToken } from './github';
 
 const PASSWORD = '2123';
 const SESSION_KEY = 'chagok.admin';
+/** the teacher typed the password in this browser tab */
+export const isAdmin = () => sessionStorage.getItem(SESSION_KEY) === '1';
+
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
-type Tab = 'scenes' | 'effects' | 'upload' | 'github';
-const TABS: [Tab, string][] = [['scenes', '🎵 장면별 소리'], ['effects', '🔔 효과음'], ['upload', '📁 음원 올리기'], ['github', '🔑 GitHub 연결']];
+type Tab = 'scenes' | 'effects' | 'upload' | 'decorate' | 'github';
+const TABS: [Tab, string][] = [['scenes', '🎵 장면별 소리'], ['effects', '🔔 효과음'], ['upload', '📁 음원 올리기'], ['decorate', '🎨 방·상점 꾸미기'], ['github', '🔑 GitHub 연결']];
 
 export class Admin {
   private draft!: SoundConfig;
@@ -20,7 +24,7 @@ export class Admin {
   private stopPreview: (() => void) | null = null;
   private previewing: string | null = null;
 
-  constructor(private sound: Sound, private builtIn: Track[], private toast: (t: string, k?: 'good' | 'info' | 'warn') => void) {
+  constructor(private sound: Sound, private builtIn: Track[], private toast: (t: string, k?: 'good' | 'info' | 'warn') => void, private onLogin: () => void) {
     $('#btn-admin').onclick = () => this.open();
     $('#mgr-close').onclick = () => this.close();
     document.querySelectorAll<HTMLButtonElement>('#mgr-login [data-pin]').forEach((b) => {
@@ -37,6 +41,7 @@ export class Admin {
       if (input.value === PASSWORD) {
         sessionStorage.setItem(SESSION_KEY, '1');
         input.value = '';
+        this.onLogin();
         this.showMain();
       } else {
         $('#mgr-err').textContent = '비밀번호가 맞지 않아요.';
@@ -60,7 +65,7 @@ export class Admin {
   open() {
     $('#settings').classList.remove('open');
     $('#manager').classList.add('open');
-    if (sessionStorage.getItem(SESSION_KEY) === '1') this.showMain();
+    if (isAdmin()) this.showMain();
     else {
       $('#mgr-login').hidden = false;
       $('#mgr-main').hidden = true;
@@ -90,7 +95,7 @@ export class Admin {
       b.onclick = () => { this.tab = b.dataset.tab as Tab; this.render(); };
     });
     const body = $('#mgr-body');
-    body.innerHTML = this.tab === 'scenes' ? this.scenesHtml() : this.tab === 'effects' ? this.effectsHtml() : this.tab === 'upload' ? this.uploadHtml() : this.githubHtml();
+    body.innerHTML = this.tab === 'scenes' ? this.scenesHtml() : this.tab === 'effects' ? this.effectsHtml() : this.tab === 'upload' ? this.uploadHtml() : this.tab === 'decorate' ? this.decorateHtml() : this.githubHtml();
     this.bind(body);
     this.paintFooter();
   }
@@ -136,6 +141,17 @@ export class Admin {
         <p class="mgr-note">올린 음원은 공개 GitHub 저장소에 저장돼요. 써도 된다고 허락받은 음악만 올려 주세요. 20MB보다 작은 mp3·m4a·ogg·wav 파일을 쓸 수 있어요.</p>
       </div>
       <div class="mgr-card"><h3>올린 음원 (${this.draft.uploads.length}개)</h3>${list ? `<ul class="mgr-list">${list}</ul>` : '<p class="mgr-note">아직 올린 음원이 없어요.</p>'}</div>`;
+  }
+
+  private decorateHtml() {
+    return `<p class="mgr-help">방과 상점의 기본 배치는 그 안에 들어가서 바꿔요.</p>
+      <div class="mgr-card"><ol class="mgr-list">
+        <li>[게임으로 돌아가기]를 누르고, 바꾸고 싶은 방이나 상점에 들어가요.</li>
+        <li>오른쪽 위의 <b>🎨 꾸미기</b> 버튼을 눌러요.</li>
+        <li>가구를 옮기거나, 오른쪽 목록에서 새 물건을 골라 놓아요.</li>
+        <li><b>모두에게 저장</b>을 누르면 학생 화면도 바뀌어요. 먼저 [🔑 GitHub 연결]에서 토큰을 넣어 두어야 해요.</li>
+      </ol>
+      <p class="mgr-note">기본 배치를 바꿔 저장하면, 그 방을 정리하던 학생은 새 배치로 처음부터 시작해요. 산 물건은 보관함으로 돌아가요.</p></div>`;
   }
 
   private githubHtml() {

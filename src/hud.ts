@@ -1,5 +1,6 @@
 // Screen parts shared by the town and rooms: money, shop, bag, the "들어가기" prompt.
 import { shops, wareName, type Shop } from './world/shops';
+import { DISCOUNT, priceAt } from './world/quests';
 import { saveGlobal, type GlobalState } from './world/state';
 import type { BuildingSpec, RoomChoice } from './world/town';
 import { eul, eun } from './josa';
@@ -9,13 +10,22 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as
 const ART = 'licensed/sprites/';
 
 /** Show pixel art as big as fits the card, in whole or half steps. */
-function fitImage(img: HTMLImageElement, src: string) {
+function fitImage(img: HTMLImageElement, src: string, maxW = 104, maxH = 80) {
   img.onload = () => {
-    const fit = Math.min(104 / img.naturalWidth, 80 / img.naturalHeight);
+    const fit = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight);
     const s = fit >= 1 ? Math.min(3, Math.floor(fit)) : Math.max(0.25, Math.floor(fit * 4) / 4);
     img.style.width = `${img.naturalWidth * s}px`;
   };
   img.src = src;
+}
+
+export interface Talk {
+  portrait: string;
+  name: string;
+  line: string;
+  quest: { title: string; text: string };
+  items?: { def: string; name: string }[];
+  buttons: { label: string; main?: boolean; run: () => void }[];
 }
 
 export class Hud {
@@ -38,30 +48,136 @@ export class Hud {
     $('#soon').onclick = (e) => { if (e.target === $('#soon')) this.closeSoon(); };
     $('#rooms-close').onclick = () => this.closeRooms();
     $('#rooms').onclick = (e) => { if (e.target === $('#rooms')) this.closeRooms(); };
+    $('#talk').onclick = (e) => { if (e.target === $('#talk')) this.closeTalk(); };
+    $('#ask-no').onclick = () => this.closeAsk();
     window.addEventListener('keydown', (e) => {
+      const top = this.top;
+      if (!top) return;
+      // nothing behind the popup may react
+      e.stopImmediatePropagation();
       if (this.soonOpen && ['Escape', 'Space', 'Enter', 'KeyE'].includes(e.code)) {
         // the key that closes the popup must not reopen it
         e.preventDefault();
-        e.stopImmediatePropagation();
-        this.closeSoon();
-        return;
+        return this.closeSoon();
       }
-      if (this.roomsOpen) {
-        // the town must not walk behind the picker; the focused button still gets Enter/Space
-        e.stopImmediatePropagation();
-        if (e.code === 'Escape') this.closeRooms();
-        const step = { ArrowUp: -2, ArrowLeft: -1, ArrowDown: 2, ArrowRight: 1, KeyW: -2, KeyA: -1, KeyS: 2, KeyD: 1 }[e.code];
-        if (step) {
-          e.preventDefault();
-          const all = [...document.querySelectorAll<HTMLButtonElement>('#rooms-list button, #rooms-close')];
-          const i = all.indexOf(document.activeElement as HTMLButtonElement);
-          all[Math.max(0, Math.min(all.length - 1, i < 0 ? 0 : i + step))].focus();
-        }
-        return;
-      }
-      if (e.code === 'Escape') { this.closeShop(); this.closeBag(); }
+      if (e.code === 'Escape') return this.closeTop();
+      const dir = { ArrowUp: 'up', ArrowLeft: 'left', ArrowDown: 'down', ArrowRight: 'right', KeyW: 'up', KeyA: 'left', KeyS: 'down', KeyD: 'right' }[e.code];
+      if (dir) { e.preventDefault(); this.moveFocus(dir); }
+      else if (e.code === 'Tab' && !top.contains(document.activeElement)) { e.preventDefault(); this.buttons(top)[0]?.focus(); }
     }, true);
+    // a pressed button must not keep the keyboard: the arrow keys belong to the game
+    document.addEventListener('click', (e) => {
+      if (e.detail > 0 && !this.modalOpen) (document.activeElement as HTMLElement | null)?.closest('button')?.blur();
+    });
     this.updateMoney();
+  }
+
+  // ---------- popups: keys and pad ----------
+
+  /** The popup in front, if any. While one is open the town and the room stand still. */
+  private get top(): HTMLElement | null {
+    return ['#ask', '#soon', '#talk', '#rooms', '#shop', '#bag'].map((q) => $(q)).find((el) => el.classList.contains('open')) ?? null;
+  }
+
+  get modalOpen() { return !!this.top; }
+
+  closeTop() {
+    const id = this.top?.id;
+    if (id === 'ask') this.closeAsk();
+    else if (id === 'soon') this.closeSoon();
+    else if (id === 'talk') this.closeTalk();
+    else if (id === 'rooms') this.closeRooms();
+    else if (id === 'shop') this.closeShop();
+    else if (id === 'bag') this.closeBag();
+    (document.activeElement as HTMLElement | null)?.blur();
+  }
+
+  private buttons(el: HTMLElement) {
+    return [...el.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].filter((b) => b.offsetParent);
+  }
+
+  /** Arrow keys and the pad go to the nearest button that way. */
+  moveFocus(dir: string) {
+    const top = this.top;
+    if (!top) return;
+    const all = this.buttons(top);
+    const cur = document.activeElement as HTMLButtonElement;
+    if (!all.includes(cur)) return all[0]?.focus();
+    const mid = (el: Element) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    const [cx, cy] = mid(cur);
+    let best: HTMLButtonElement | null = null, low = Infinity;
+    for (const b of all) {
+      const [x, y] = mid(b);
+      const along = dir === 'up' ? cy - y : dir === 'down' ? y - cy : dir === 'left' ? cx - x : x - cx;
+      const across = Math.abs(dir === 'up' || dir === 'down' ? x - cx : y - cy);
+      if (b === cur || along < 4) continue;
+      const score = along + across * 2.5;
+      if (score < low) { low = score; best = b; }
+    }
+    best?.focus();
+  }
+
+  /** The pad while a popup is open. */
+  pad(a: string) {
+    if (a === 'b') return this.closeTop();
+    if (['up', 'down', 'left', 'right'].includes(a)) return this.moveFocus(a);
+    if (a !== 'a' && a !== 'interact') return;
+    const top = this.top!;
+    const cur = document.activeElement as HTMLElement | null;
+    if (cur && top.contains(cur)) cur.click();
+    else this.buttons(top)[0]?.focus();
+  }
+
+  // ---------- a question with yes and no ----------
+
+  ask(title: string, text: string, yes: string, run: () => void) {
+    $('#ask-title').textContent = title;
+    $('#ask-text').textContent = text;
+    const btn = $<HTMLButtonElement>('#ask-yes');
+    btn.textContent = yes;
+    btn.onclick = () => { this.closeAsk(); run(); };
+    $('#ask').classList.add('open');
+    this.sfx('pop');
+    $<HTMLButtonElement>('#ask-no').focus();
+  }
+
+  closeAsk() {
+    $('#ask').classList.remove('open');
+  }
+
+  // ---------- talking to a merchant ----------
+
+  openTalk(t: Talk) {
+    $<HTMLImageElement>('#talk-face').src = t.portrait;
+    $('#talk-name').textContent = t.name;
+    $('#talk-line').textContent = t.line;
+    $('#talk-quest-title').textContent = t.quest.title;
+    $('#talk-quest-text').textContent = t.quest.text;
+    const items = $('#talk-items');
+    items.innerHTML = '';
+    for (const i of t.items ?? []) {
+      const el = document.createElement('div');
+      el.innerHTML = '<span class="pic"><img alt="" /></span><span class="name"></span>';
+      fitImage(el.querySelector('img')!, `${ART}${i.def}.png`, 60, 48);
+      el.querySelector('.name')!.textContent = i.name;
+      items.appendChild(el);
+    }
+    const box = $('#talk-buttons');
+    box.innerHTML = '';
+    for (const b of t.buttons) {
+      const btn = document.createElement('button');
+      btn.textContent = b.label;
+      if (b.main) btn.className = 'main';
+      btn.onclick = () => { this.closeTalk(); b.run(); };
+      box.appendChild(btn);
+    }
+    $('#talk').classList.add('open');
+    this.sfx('pop');
+    box.querySelector('button')?.focus();
+  }
+
+  closeTalk() {
+    $('#talk').classList.remove('open');
   }
 
   setScene(s: 'world' | 'room', title: string) {
@@ -72,6 +188,8 @@ export class Hud {
     this.closeShop();
     this.closeBag();
     this.closeRooms();
+    this.closeTalk();
+    this.closeAsk();
     this.setNear(null);
   }
 
@@ -129,8 +247,6 @@ export class Hud {
   // ---------- buildings with several rooms (school, restaurants) ----------
 
   get roomsOpen() { return $('#rooms').classList.contains('open'); }
-  /** any popup that takes the pad and keys away from the town */
-  get modalOpen() { return this.soonOpen || this.roomsOpen; }
 
   openRooms(b: BuildingSpec) {
     $('#rooms-title').textContent = b.name;
@@ -178,29 +294,41 @@ export class Hud {
       fitImage(card.querySelector('img')!, `${ART}${w.def}.png`);
       card.querySelector('.name')!.textContent = w.name;
       const btn = card.querySelector('button')!;
-      btn.textContent = `${w.price}원`;
       btn.onclick = () => {
-        if (this.g.money < w.price) return this.sfx('bad'), this.toast(`돈이 ${w.price - this.g.money}원 모자라요. 방을 정리하면 돈을 받아요!`, 'warn');
-        this.g.money -= w.price;
+        const price = this.priceOf(shop, w.price);
+        if (this.g.money < price) return this.sfx('bad'), this.toast(`돈이 ${price - this.g.money}원 모자라요. 방을 정리하거나 부탁을 들어주면 돈을 받아요!`, 'warn');
+        this.g.money -= price;
+        const left = this.g.discounts[shop.id] ?? 0;
+        if (left > 0) this.g.discounts[shop.id] = left - 1;
         this.sfx('buy');
         this.addToBag(w.def);
         this.toast(`${eul(w.name)} 샀어요! 보관함에 들어갔어요.`, 'good');
         this.refreshShopButtons(shop);
         navigator.vibrate?.(15);
       };
-      (btn as HTMLButtonElement & { price?: number }).price = w.price;
       list.appendChild(card);
     }
     this.refreshShopButtons(shop);
     $('#shop').classList.add('open');
-    this.sfx('door');
+    this.sfx('click');
     this.closeBag();
+    list.querySelector<HTMLButtonElement>('.buy')?.focus({ preventScroll: true });
+  }
+
+  private priceOf(shop: Shop, price: number) {
+    return priceAt(price, (this.g.discounts[shop.id] ?? 0) > 0);
   }
 
   private refreshShopButtons(shop: Shop) {
     this.updateMoney();
     const buttons = [...document.querySelectorAll<HTMLButtonElement>('#shop-list .buy')];
-    buttons.forEach((b, i) => b.classList.toggle('poor', this.g.money < shop.wares[i].price));
+    const left = this.g.discounts[shop.id] ?? 0;
+    $('#shop-sale').textContent = left > 0 ? `🏷️ 고마운 손님 할인! 앞으로 ${left}개는 ${DISCOUNT * 100}% 싸게 살 수 있어요.` : '';
+    buttons.forEach((b, i) => {
+      const full = shop.wares[i].price, price = this.priceOf(shop, full);
+      b.innerHTML = price < full ? `<s>${full}</s> ${price}원` : `${full}원`;
+      b.classList.toggle('poor', this.g.money < price);
+    });
   }
 
   closeShop() {
@@ -239,6 +367,7 @@ export class Hud {
     }
     $('#bag').classList.add('open');
     this.sfx('click');
+    (list.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? $<HTMLButtonElement>('#bag-close')).focus({ preventScroll: true });
   }
 
   closeBag() {

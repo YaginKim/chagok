@@ -16,7 +16,7 @@
       <img id="logo" src="logo.svg" alt="차곡차곡" />
       <div id="room">
         <div id="room-name"></div>
-        <div id="room-status"><span id="rules-left"></span> · <span id="moves"></span></div>
+        <div id="room-status"><span id="rules-left"></span><span id="moves"></span></div>
       </div>
       <div id="money-box">🪙 <span id="money">0원</span></div>
       <nav>
@@ -26,6 +26,7 @@
         <button id="btn-undo" title="되돌리기 (Ctrl+Z)">↶<span>되돌리기</span></button>
         <button id="btn-rules" title="정리 목록">☰<span>목록</span></button>
         <button id="btn-settings" title="설정">⚙<span>설정</span></button>
+        <button id="btn-decorate" title="관리자: 이곳의 기본 배치 꾸미기">🎨<span>꾸미기</span></button>
       </nav>
     </header>
 
@@ -89,7 +90,10 @@
       <div id="held-name"></div>
       <div id="held-help"></div>
       <button id="btn-store">보관함에 넣기</button>
+      <button id="btn-remove">🗑 치우기</button>
     </div>
+
+    <button id="talk-bubble" hidden></button>
 
     <button id="near-prompt"></button>
     <div id="world-help">방향키·WASD·화면 패드로 걷기 · 땅이나 건물을 눌러 이동 · A 또는 Space로 들어가기</div>
@@ -112,9 +116,44 @@
       </div>
     </div>
 
+    <div id="talk" role="dialog" aria-modal="true" aria-labelledby="talk-name">
+      <div class="card">
+        <div class="talk-face"><img id="talk-face" alt="" /></div>
+        <div class="talk-body">
+          <h2 id="talk-name"></h2>
+          <p id="talk-line"></p>
+          <div class="talk-quest"><b id="talk-quest-title"></b><span id="talk-quest-text"></span></div>
+          <div id="talk-items"></div>
+          <div id="talk-buttons"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="ask" role="alertdialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-text">
+      <div class="card">
+        <h2 id="ask-title"></h2>
+        <p id="ask-text"></p>
+        <div class="ask-buttons"><button id="ask-no">취소</button><button id="ask-yes"></button></div>
+      </div>
+    </div>
+
+    <aside id="decor" aria-label="꾸미기">
+      <header><h3>🎨 물건 고르기</h3><button id="decor-fold" aria-label="목록 접기">▾</button></header>
+      <input id="decor-search" type="search" placeholder="물건 이름 찾기 (예: 의자)" aria-label="물건 이름 찾기" />
+      <div id="decor-groups"></div>
+      <div id="decor-list" class="grid"></div>
+      <footer>
+        <button id="decor-original">처음 배치로</button>
+        <button id="decor-quit">그만두기</button>
+        <button id="decor-local">이 기기에만 적용</button>
+        <button id="decor-publish" class="main">모두에게 저장</button>
+      </footer>
+    </aside>
+
     <section id="shop" class="panel">
       <header><h3 id="shop-title"></h3><span id="shop-money"></span><button id="shop-close" aria-label="닫기">✕</button></header>
       <p id="shop-greeting"></p>
+      <p id="shop-sale"></p>
       <div id="shop-list" class="grid"></div>
     </section>
 
@@ -158,7 +197,7 @@
       </div>
     </div>
 
-    <button id="btn-fullscreen" aria-label="전체 화면" title="전체 화면 / 창 모드">⛶</button>
+    <button id="btn-fullscreen">전체화면</button>
 
     <div id="title-screen">
       <div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div>
