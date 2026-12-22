@@ -27,6 +27,11 @@ export interface ItemDef {
   clean: boolean;
   /** the item showing its other side (back view), for four-way turning */
   turn?: string | null;
+  /** place in the packed pictures: page, x, y, w, h (items without their own file) */
+  at?: [number, number, number, number, number];
+  /** Korean name and group, for the decorate mode */
+  ko?: string;
+  group?: string;
 }
 
 /** How a room uses an item: Korean name, tags and behaviour flags. */
@@ -42,6 +47,10 @@ export interface ThingSpec {
   shell?: boolean;
   /** bought in a shop: goes back to the bag instead of being lost */
   bought?: boolean;
+  /** runs the shop: talking to them opens the shop and their request */
+  merchant?: boolean;
+  /** belongs to a merchant's request */
+  quest?: boolean;
   /** use only these frames of the item data (by index) */
   frames?: number[];
 }
@@ -82,7 +91,11 @@ export interface Placement {
   reason?: string;
 }
 
-export type RuleKind = 'on' | 'wall' | 'clean';
+/**
+ * 'bin': things thrown into a bin are gone from the room; done when none are left.
+ * 'unpack': things with this tag must be out of their box and put down anywhere.
+ */
+export type RuleKind = 'on' | 'wall' | 'clean' | 'bin' | 'unpack';
 
 export interface RuleSpec {
   id: string;

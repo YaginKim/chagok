@@ -8,10 +8,11 @@ const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as
 export class UI {
   private toastTimer: number | undefined;
 
-  constructor(private game: Game, input: Input, r: Renderer, onReset: () => void, private pad: (a: string) => void) {
+  constructor(private game: Game, input: Input, r: Renderer, onReset: () => void, private pad: (a: string) => void, ask: (title: string, text: string, yes: string, run: () => void) => void) {
     $('#room-name').textContent = `${game.room.place} · ${game.room.title}`;
     $('#btn-hint').onclick = () => game.hint();
     $('#btn-store').onclick = () => game.storeHeld();
+    $('#btn-remove').onclick = () => game.editRemove();
     $('#btn-undo').onclick = () => game.undo();
     $('#btn-rules').onclick = () => $('#rules').classList.toggle('collapsed');
     $('#btn-settings').onclick = () => $('#settings').classList.toggle('open');
@@ -19,10 +20,10 @@ export class UI {
     $('#btn-zoom-out').onclick = () => r.zoomBy(-1);
     $('#btn-fit').onclick = () => r.fit();
     $('#btn-reset').onclick = () => {
-      if (confirm('이 방을 처음 상태로 되돌릴까요? 지금까지 정리한 것이 사라져요.')) {
+      ask('처음부터 다시 할까요?', '이 방을 처음 상태로 되돌려요. 지금까지 정리한 것이 사라져요.', '처음부터', () => {
         $('#settings').classList.remove('open');
         onReset();
-      }
+      });
     };
     const padToggle = $<HTMLInputElement>('#opt-pad');
     const touch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -35,6 +36,8 @@ export class UI {
     padToggle.onchange = applyPad;
     applyPad();
     this.bindPad();
+    // on a narrow phone the list would cover the room: it opens with its button
+    if (window.innerWidth <= 480) $('#rules').classList.add('collapsed');
 
     $('#btn-again').onclick = () => { $('#clear').classList.remove('open'); onReset(); };
     $('#btn-keep').onclick = () => $('#clear').classList.remove('open');
@@ -43,9 +46,19 @@ export class UI {
     game.on('toast', (t) => this.toast(t.text, t.kind));
     game.on('good', (g) => r.flashGood(g.uid));
     game.on('hint', (h) => r.flashHint(h.uids));
-    game.on('clear', (c) => this.showClear(c.stars));
+    game.on('clear', (c) => { if (!game.room.shop) this.showClear(c.stars); });
+    r.onHeldMoved = (box) => this.dodge(box);
     input.onCleanProgress = (p, x, y) => this.cleanRing(p, x, y);
     this.render();
+  }
+
+  /** Clear the held-item card out of the way while the held thing is over that part of the room. */
+  private dodge(box: { x: number; y: number; w: number; h: number } | null) {
+    const el = $('#held');
+    const near = 28;
+    const c = el.getBoundingClientRect();
+    const over = !!box && box.x < c.right + near && box.x + box.w > c.left - near && box.y < c.bottom + near && box.y + box.h > c.top - near;
+    el.classList.toggle('away', over);
   }
 
   private bindPad() {
@@ -77,8 +90,12 @@ export class UI {
   render() {
     const g = this.game;
     const left = g.rules.filter((r) => !r.ok).length;
-    $('#rules-left').textContent = left ? `남은 정리 ${left}개` : '정리 완료!';
-    $('#moves').textContent = `이동 ${g.moves}`;
+    // a shop asks for nothing until its merchant does
+    document.body.classList.toggle('no-rules', g.rules.length === 0);
+    document.body.classList.toggle('in-shop', !!g.room.shop);
+    $('#rules h3').textContent = g.room.shop ? '주인의 부탁' : '정리 목록';
+    $('#rules-left').textContent = g.editing ? '기본 배치를 꾸미는 중' : !g.rules.length ? '주인에게 말을 걸어 보세요' : left ? `남은 정리 ${left}개` : '정리 완료!';
+    $('#moves').textContent = ` · 이동 ${g.moves}`;
     const list = $('#rule-list');
     list.innerHTML = '';
     for (const r of g.rules) {
@@ -93,8 +110,10 @@ export class UI {
       held.classList.add('show');
       $('#held-name').textContent = g.held.thing.spec.name;
       $('#btn-store').style.display = g.held.thing.spec.bought ? '' : 'none';
+      $('#btn-remove').style.display = g.editing ? '' : 'none';
       $('#held-help').textContent = g.mode === 'keys'
         ? '방향키로 옮기고 A로 놓기 · 회전 · 높이로 선반 고르기 · B로 취소'
+        : g.isTrash(g.held.thing) ? '쓰레기통을 누르면 버려져요 · 오른쪽 클릭으로 취소'
         : '놓을 곳을 누르세요 · R 또는 회전 버튼 · 오른쪽 클릭으로 취소';
     } else {
       held.classList.remove('show');

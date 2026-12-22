@@ -1,4 +1,4 @@
-import { Application, Assets, ColorMatrixFilter, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { Application, Assets, ColorMatrixFilter, Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
 import { CELL_H, CELL_W, CELL_Z, toScreen } from './core/iso';
 import { carriedPoses, planeOf, sizeOf } from './core/world';
 import type { ItemDef, Thing } from './core/types';
@@ -15,7 +15,7 @@ interface Art {
 
 interface Box3 { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }
 
-const ZOOMS = [1, 1.5, 2, 2.5, 3, 4, 5, 6];
+const ZOOMS = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 5, 6];
 const DEBUG_GRID = new URLSearchParams(location.search).has('grid');
 
 export class Renderer {
@@ -35,7 +35,16 @@ export class Renderer {
   private glow = new Map<number, number>();
   private bright = new ColorMatrixFilter();
   private ghostBad = new ColorMatrixFilter();
-  zoomIndex = 3;
+  zoomIndex = 5;
+  /** page pixels on the right covered by a panel */
+  insetRight = 0;
+  /** every frame while a room is shown */
+  onFrame: () => void = () => {};
+  /** which way the view slides while a held thing is near the edge of the screen */
+  edge: { x: number; y: number } | null = null;
+  onEdgePan: () => void = () => {};
+  /** every frame: where the held thing is drawn on the page, or null when nothing is shown */
+  onHeldMoved: (r: { x: number; y: number; w: number; h: number } | null) => void = () => {};
 
   constructor(private game: Game) {}
 
@@ -77,9 +86,15 @@ export class Renderer {
   async loadArt(id: string) {
     if (this.art.has(id) || this.loading.has(id)) return;
     this.loading.add(id);
-    const tex = await Assets.load<Texture>(`${this.base}sprites/${id}.png`);
-    tex.source.scaleMode = 'nearest';
     const def = this.defs[id];
+    let tex: Texture;
+    try {
+      tex = await Assets.load<Texture>(`${this.base}${def.at ? `pack/atlas-${def.at[0]}` : `sprites/${id}`}.png`);
+    } catch {
+      return; // stays in `loading`, so a missing picture is not asked for every frame
+    }
+    tex.source.scaleMode = 'nearest';
+    if (def.at) tex = new Texture({ source: tex.source, frame: new Rectangle(...(def.at.slice(1) as [number, number, number, number])) });
     const w = tex.width, h = tex.height;
     this.art.set(id, { tex, w, h, alpha: readAlpha(tex), ax: (w / 2 + def.ori[0]) / w, ay: (h / 2 + def.ori[1]) / h });
     this.loading.delete(id);
@@ -93,21 +108,22 @@ export class Renderer {
   fit() {
     const floor = this.game.world.things.find((t) => t.spec.shell && t.def.size[0] === 0);
     const b = floor ? this.boundsOf(floor) : { x: -200, y: -50, w: 400, h: 300 };
-    const W = this.app.screen.width, H = this.app.screen.height;
-    const want = Math.max(0.75, Math.min(6, (W - 30) / b.w, (H - 140) / (b.h + 120)));
+    // on a phone held upright the pad and the held-item card fill the lower part
+    const upright = document.body.classList.contains('pad-on') && this.app.screen.width <= 640;
+    const W = this.app.screen.width - this.insetRight, H = this.app.screen.height - (upright ? 240 : 0);
+    const want = Math.max(0.5, Math.min(6, (W - 30) / b.w, (H - 140) / (b.h + 120)));
     // whole or half steps keep the pixel art crisp
     const z = want >= 2 ? Math.floor(want * 2) / 2 : Math.floor(want * 4) / 4;
-    let i = 0;
-    while (i + 1 < ZOOMS.length && ZOOMS[i + 1] <= z) i++;
-    this.zoomIndex = i;
+    this.zoomIndex = nearestZoom(z);
     this.world.scale.set(z);
     this.world.position.set(Math.round(W / 2 - (b.x + b.w / 2) * z), Math.round(H / 2 + 30 - (b.y + b.h / 2 - 60) * z));
   }
 
   zoomBy(step: number, cx = this.app.screen.width / 2, cy = this.app.screen.height / 2) {
-    const i = Math.max(0, Math.min(ZOOMS.length - 1, this.zoomIndex + step));
-    this.setZoom(ZOOMS[i], cx, cy);
-    this.zoomIndex = i;
+    // from wherever a pinch or "맞춤" left it to the next step that way
+    const now = this.world.scale.x;
+    const next = step > 0 ? ZOOMS.find((v) => v > now + 0.01) : [...ZOOMS].reverse().find((v) => v < now - 0.01);
+    if (next) this.setZoom(next, cx, cy);
   }
 
   setZoom(z: number, cx: number, cy: number) {
@@ -116,9 +132,40 @@ export class Renderer {
     this.world.scale.set(z);
     this.world.x = cx - (cx - this.world.x) * (z / old);
     this.world.y = cy - (cy - this.world.y) * (z / old);
-    let best = 0;
-    ZOOMS.forEach((v, k) => { if (Math.abs(v - z) < Math.abs(ZOOMS[best] - z)) best = k; });
-    this.zoomIndex = best;
+    this.zoomIndex = nearestZoom(z);
+  }
+
+  /** Slide the view so that a grid cell is well inside the screen (keyboard and pad play). */
+  reveal(x: number, y: number, z: number) {
+    const [wx, wy] = toScreen(x + 0.5, y + 0.5, z);
+    const p = this.world.toGlobal({ x: wx, y: wy });
+    const W = this.app.screen.width - this.insetRight, H = this.app.screen.height;
+    const mx = Math.min(90, W / 4), top = Math.min(130, H / 4), bottom = Math.min(190, H / 3);
+    this.pan(p.x < mx ? mx - p.x : p.x > W - mx ? W - mx - p.x : 0, p.y < top ? top - p.y : p.y > H - bottom ? H - bottom - p.y : 0);
+  }
+
+  /** Where a thing is drawn on the page. */
+  pageBox(t: Thing) {
+    const b = this.boundsOf(t);
+    const p = this.world.toGlobal({ x: b.x, y: b.y });
+    const c = this.app.canvas.getBoundingClientRect();
+    const s = this.world.scale.x;
+    return { x: c.left + p.x, y: c.top + p.y, w: b.w * s, h: b.h * s };
+  }
+
+  /** Slide the view while a held thing is at the edge, until the room's own edge shows. */
+  private edgePan() {
+    const e = this.edge;
+    const floor = e && this.game.held && this.game.world.things.find((t) => t.spec.shell && t.def.size[0] === 0);
+    if (!e || !floor) return;
+    const b = this.pageBox(floor);
+    const W = this.app.screen.width - this.insetRight, H = this.app.screen.height;
+    const wall = 130 * this.world.scale.x;
+    const dx = e.x < 0 && b.x < 40 ? 9 : e.x > 0 && b.x + b.w > W - 40 ? -9 : 0;
+    const dy = e.y < 0 && b.y - wall < 80 ? 9 : e.y > 0 && b.y + b.h > H - 100 ? -9 : 0;
+    if (!dx && !dy) return;
+    this.pan(dx, dy);
+    this.onEdgePan();
   }
 
   pan(dx: number, dy: number) {
@@ -148,6 +195,19 @@ export class Renderer {
   }
 
   // ---------- hit testing ----------
+
+  /** The thing under the point, or right beside it: small things are hard to press exactly. */
+  thingNear(px: number, py: number, reach: number, filter?: (t: Thing) => boolean): Thing | null {
+    const hit = this.thingAt(px, py, filter);
+    if (hit) return hit;
+    for (const r of [reach / 2, reach]) {
+      for (let a = 0; a < 8; a++) {
+        const near = this.thingAt(px + r * Math.cos((a * Math.PI) / 4), py + r * Math.sin((a * Math.PI) / 4), filter);
+        if (near) return near;
+      }
+    }
+    return null;
+  }
 
   /** Topmost non-shell thing whose sprite has a solid pixel under the screen point. */
   thingAt(px: number, py: number, filter: (t: Thing) => boolean = () => true): Thing | null {
@@ -251,6 +311,7 @@ export class Renderer {
 
   private tick() {
     if (!this.world.visible) return;
+    this.edgePan();
     this.sync();
     const now = performance.now();
     for (const [uid, sp] of this.sprites) {
@@ -291,8 +352,17 @@ export class Renderer {
       }
     }
     this.drawRiderGhosts();
+    this.reportHeld();
     this.drawCursor();
+    this.onFrame();
     if (DEBUG_GRID) this.drawGrid();
+  }
+
+  private reportHeld() {
+    if (!this.ghost.visible) return this.onHeldMoved(null);
+    const b = this.ghost.getBounds();
+    const c = this.app.canvas.getBoundingClientRect();
+    this.onHeldMoved({ x: c.left + b.x, y: c.top + b.y, w: b.width, h: b.height });
   }
 
   /** Ghosts of the things riding on the held thing, where they will land. */
@@ -354,13 +424,19 @@ export class Renderer {
   }
 }
 
+function nearestZoom(z: number) {
+  let best = 0;
+  ZOOMS.forEach((v, k) => { if (Math.abs(v - z) < Math.abs(ZOOMS[best] - z)) best = k; });
+  return best;
+}
+
 export function readAlpha(tex: Texture): Uint8ClampedArray {
   const src = tex.source.resource as CanvasImageSource;
   const w = tex.width, h = tex.height;
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
-  ctx.drawImage(src, 0, 0);
+  ctx.drawImage(src, tex.frame.x, tex.frame.y, w, h, 0, 0, w, h);
   const d = ctx.getImageData(0, 0, w, h).data;
   const a = new Uint8ClampedArray(w * h);
   for (let i = 0; i < w * h; i++) a[i] = d[i * 4 + 3];

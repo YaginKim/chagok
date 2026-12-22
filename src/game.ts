@@ -1,6 +1,6 @@
 import { World, carriedPoses, sizeOf, type RuleState, type Snapshot } from './core/world';
-import type { ItemDef, Placement, Thing, ThingSpec } from './core/types';
-import type { RoomDef } from './rooms/room';
+import type { ItemDef, Placement, RuleSpec, Thing, ThingSpec } from './core/types';
+import type { RoomDef, StartRow } from './rooms/room';
 import { eul, eun } from './josa';
 import type { Sfx } from './audio/sound';
 
@@ -13,6 +13,12 @@ export interface SaveData {
   cleared: boolean;
   /** purchased decorations added to this room's spec list */
   extraSpecs?: ThingSpec[];
+  /** the default setup this was played on */
+  layout?: string;
+  /** how many specs the room had before extraSpecs */
+  baseSpecs?: number;
+  /** dust and trash there were to begin with */
+  initial?: { dust: number; trash: number };
 }
 
 export interface Held {
@@ -33,7 +39,12 @@ type Events = {
   /** a purchased item goes back into the bag */
   bag: { def: string };
   sfx: { name: Sfx };
+  /** the player spoke to the shop's merchant */
+  talk: { thing: Thing };
 };
+
+/** how many specs a room had in saves that do not say so (setup '1') */
+const OLD_SPECS: Record<string, number> = { 'home-bedroom': 32, 'school-classroom': 34 };
 
 /** how many specs each room has before purchased decorations are added */
 const baseCount = new WeakMap<RoomDef, number>();
@@ -50,6 +61,10 @@ export class Game {
   moves = 0;
   hints = 0;
   cleared = false;
+  /** decorate mode: everything but the walls and floor can be moved, nothing is judged or saved */
+  editing = false;
+  /** the rules in force: the room's own that have something to tidy, or a merchant's request */
+  private ruleSpecs: RuleSpec[] = [];
   private history: Snapshot[] = [];
   private baseSpecs = 0;
   private handlers: { [K in keyof Events]?: ((d: Events[K]) => void)[] } = {};
@@ -71,7 +86,8 @@ export class Game {
   }
 
   /** Walk into another room: its things as they start (load its save after this). */
-  setRoom(room: RoomDef) {
+  setRoom(room: RoomDef, editing = false) {
+    this.editing = editing;
     this.world = this.build(room);
     this.flip = false;
     this.level = 0;
@@ -100,28 +116,50 @@ export class Game {
     this.world.carried = [];
     this.world.things = [];
     this.world.nextUid = 1;
-    for (const [si, x, y, z, flip, contents] of this.room.start) this.world.add(si, x, y, z, !!flip, contents ? [...contents] : undefined);
+    for (const [si, x, y, z, flip, contents, def] of this.room.start) {
+      const t = this.world.add(si, x, y, z, !!flip, contents ? [...contents] : undefined);
+      if (def && this.defs[def]) t.def = this.defs[def];
+    }
     this.world.initialDust = this.world.things.filter((t) => t.def.clean).length;
+    this.world.initialTrash = this.world.trashLeft();
     this.held = null;
     this.target = null;
     this.history = [];
     this.moves = 0;
     this.hints = 0;
     this.cleared = false;
-    this.rules = this.world.evaluate(this.room.rules);
+    this.ruleSpecs = this.editing ? [] : this.room.rules.filter((r) => this.world.evaluate([r])[0].total > 0);
+    this.rules = this.world.evaluate(this.ruleSpecs);
     this.emit('change', undefined);
   }
 
-  load(s: SaveData) {
-    if (s.room !== this.room.id) return;
+  /**
+   * Take up a saved room. If the default setup changed since, the save no longer fits:
+   * the new setup stays and the purchased items that stood in the old one are returned.
+   */
+  load(s: SaveData): string[] | null {
+    if (s.room !== this.room.id) return [];
+    if ((s.layout ?? '1') !== (this.room.layout ?? '1')) {
+      const extra = s.extraSpecs ?? [];
+      // saves from before setups had versions: the room's own list ended right below the extra ones
+      const base = s.baseSpecs ?? OLD_SPECS[s.room] ?? Infinity;
+      return s.snapshot.things.flatMap((t) => (extra[t.si - base]?.bought ? [t.def ?? extra[t.si - base].def] : []));
+    }
     this.room.specs.length = this.baseSpecs;
     this.room.specs.push(...(s.extraSpecs ?? []));
     this.world.restore(s.snapshot);
+    // rooms saved before bins emptied themselves may still have trash lying on one
+    for (const t of this.world.things.filter((t) => this.isTrash(t))) {
+      const under = this.world.restingOn(t);
+      if (under != null && this.world.isBin(this.world.get(under)!)) this.world.remove(t);
+    }
     this.moves = s.moves;
     this.hints = s.hints;
     this.cleared = s.cleared;
-    this.rules = this.world.evaluate(this.room.rules);
+    if (s.initial) { this.world.initialDust = s.initial.dust; this.world.initialTrash = s.initial.trash; }
+    this.rules = this.world.evaluate(this.ruleSpecs);
     this.emit('change', undefined);
+    return null;
   }
 
   saveData(): SaveData {
@@ -129,8 +167,13 @@ export class Game {
     const snapshot = this.held ? this.held.before : this.world.snapshot();
     return {
       version: 1, room: this.room.id, snapshot, moves: this.moves, hints: this.hints, cleared: this.cleared,
-      extraSpecs: this.room.specs.slice(this.baseSpecs),
+      extraSpecs: this.room.specs.slice(this.baseSpecs), baseSpecs: this.baseSpecs,
+      layout: this.room.layout ?? '1', initial: { dust: this.world.initialDust, trash: this.world.initialTrash },
     };
+  }
+
+  isTrash(t: Thing): boolean {
+    return this.world.isTrash(t);
   }
 
   // ---------- actions ----------
@@ -138,6 +181,8 @@ export class Game {
   /** Left click / tap / A on a thing with empty hands. */
   use(t: Thing | null) {
     if (this.held || !t) return;
+    if (this.editing) { if (!t.spec.shell) this.pick(t); return; }
+    if (t.spec.merchant) return this.emit('talk', { thing: t });
     if (t.def.clean) return this.emit('toast', { text: '먼지는 길게 눌러서 닦아요', kind: 'info' });
     if (t.spec.box) return this.takeFromBox(t);
     if (t.spec.fixed) return this.emit('toast', { text: `${eun(t.spec.name)} 옮길 수 없어요`, kind: 'info' });
@@ -187,7 +232,7 @@ export class Game {
   takeFromBag(def: string, name: string) {
     if (this.held) this.cancel();
     if (!this.world.defs[def]) return;
-    let si = this.room.specs.findIndex((s, i) => i >= this.baseSpecs && s.def === def);
+    let si = this.room.specs.findIndex((s, i) => i >= this.baseSpecs && s.bought && s.def === def);
     if (si < 0) {
       this.room.specs.push({ def, name, tags: ['꾸미기'], bought: true });
       si = this.room.specs.length - 1;
@@ -216,7 +261,7 @@ export class Game {
     this.emit('bag', { def: h.thing.def.id });
     this.emit('toast', { text: `${eul(h.thing.spec.name)} 보관함에 넣었어요`, kind: 'info' });
     this.emit('change', undefined);
-    this.emit('save', this.saveData());
+    this.save();
   }
 
   aimAtScreen(sx: number, sy: number) {
@@ -325,15 +370,18 @@ export class Game {
       this.emit('toast', { text: p?.reason ?? '놓을 곳을 가리켜 주세요', kind: 'warn' });
       return false;
     }
-    this.emit('sfx', { name: 'place' });
     const t = h.thing;
+    const onto = p.surface && this.world.get(p.surface.owner);
+    const thrown = !this.editing && this.isTrash(t) && !!onto && this.world.isBin(onto);
+    this.emit('sfx', { name: thrown ? 'clean' : 'place' });
     for (const k of carriedPoses(this.world.carried, this.world.carriedBaseFlip, p.x, p.y, p.z, p.flip)) {
       Object.assign(k.thing, { x: k.x, y: k.y, z: k.z, flip: k.flip });
       this.world.things.push(k.thing);
     }
     this.world.carried = [];
     t.x = p.x; t.y = p.y; t.z = p.z; t.flip = p.flip;
-    this.world.things.push(t);
+    // trash put in a bin is gone (undo brings it back)
+    if (!thrown) this.world.things.push(t);
     this.history.push(h.before);
     this.held = null;
     this.target = null;
@@ -354,7 +402,7 @@ export class Game {
   }
 
   clean(t: Thing) {
-    if (!t.def.clean || this.held) return;
+    if (!t.def.clean || this.held || this.editing) return;
     this.history.push(this.world.snapshot());
     this.world.remove(t);
     this.moves++;
@@ -370,10 +418,10 @@ export class Game {
     const kept = new Set(s.things.map((o) => o.uid));
     for (const t of this.world.things) if (t.spec.bought && !kept.has(t.uid)) this.emit('bag', { def: t.def.id });
     this.world.restore(s);
-    this.rules = this.world.evaluate(this.room.rules);
-    this.cleared = this.rules.every((r) => r.ok);
+    this.rules = this.world.evaluate(this.ruleSpecs);
+    this.cleared = this.allDone();
     this.emit('change', undefined);
-    this.emit('save', this.saveData());
+    this.save();
   }
 
   hint() {
@@ -396,7 +444,7 @@ export class Game {
 
   private afterChange(t: Thing | null) {
     const prev = new Map(this.rules.map((r) => [r.rule.id, r]));
-    this.rules = this.world.evaluate(this.room.rules);
+    this.rules = this.world.evaluate(this.ruleSpecs);
     let said = false;
     for (const r of this.rules) {
       const p = prev.get(r.rule.id)!;
@@ -414,9 +462,120 @@ export class Game {
       }
     }
     const was = this.cleared;
-    this.cleared = this.rules.every((r) => r.ok);
+    this.cleared = this.allDone();
     this.emit('change', undefined);
     if (this.cleared && !was) { this.emit('sfx', { name: 'clear' }); this.emit('clear', { stars: this.stars() }); }
-    this.emit('save', this.saveData());
+    this.save();
+  }
+
+  /** Everything asked for is tidy (a room that asks for nothing is never "cleared"). */
+  allDone() {
+    return this.rules.length > 0 && this.rules.every((r) => r.ok);
+  }
+
+  private save() {
+    if (!this.editing) this.emit('save', this.saveData());
+  }
+
+  // ---------- a merchant's request ----------
+
+  /** Judge the room by these rules from now on (after loading a shop with a request under way). */
+  setRules(rules: RuleSpec[]) {
+    this.ruleSpecs = rules;
+    this.rules = this.world.evaluate(rules);
+    this.cleared = this.allDone();
+    this.emit('change', undefined);
+  }
+
+  /** Put the things of a new request into the room. Returns false when there is no room for them. */
+  beginQuest(rules: RuleSpec[], things: { spec: ThingSpec; contents?: ThingSpec[] }[]): boolean {
+    this.cancel();
+    // a new box of decorations takes the place of the last ones, unless something stands on them
+    if (things.some((q) => q.contents)) {
+      for (const t of this.world.things.filter((t) => t.spec.quest && !t.def.clean)) if (this.world.withDependents(t).length === 1) this.world.remove(t);
+    }
+    let put = 0;
+    for (const q of things) {
+      const at = this.world.freeSpot(this.defs[q.spec.def]);
+      if (!at) continue;
+      this.world.add(this.specIndex(q.spec), ...at, false, q.contents?.map((c) => this.specIndex(c)));
+      put++;
+    }
+    this.world.initialDust = this.world.things.filter((t) => t.def.clean).length;
+    this.world.initialTrash = this.world.trashLeft();
+    this.history = [];
+    if (put) this.setRules(rules);
+    this.save();
+    return put > 0;
+  }
+
+  endQuest() {
+    this.history = [];
+    this.setRules([]);
+    this.save();
+  }
+
+  private specIndex(spec: ThingSpec): number {
+    const i = this.room.specs.findIndex((s, i) => i >= this.baseSpecs && s.quest && s.def === spec.def && s.name === spec.name);
+    return i >= 0 ? i : this.room.specs.push(spec) - 1;
+  }
+
+  // ---------- decorate mode ----------
+
+  /** Take any item at all into hand. */
+  editTake(spec: ThingSpec) {
+    if (!this.editing || !this.defs[spec.def]) return;
+    if (this.held) this.cancel();
+    // the same item as one the room already has does the same job (another book is a book to tidy)
+    let si = this.room.specs.findIndex((s) => s.def === spec.def && !s.box && !s.shell);
+    if (si < 0) si = this.room.specs.push(spec) - 1;
+    const before = this.world.snapshot();
+    const t = this.world.make(si, this.cursor.x, this.cursor.y, 0);
+    this.world.carried = [];
+    this.held = { thing: t, before };
+    this.flip = false;
+    this.target = null;
+    this.level = 0;
+    this.emit('sfx', { name: 'pick' });
+    if (this.mode === 'keys') this.aimAtCursor();
+    this.emit('change', undefined);
+  }
+
+  /** Take the thing in hand (and what is on it) out of the room. */
+  editRemove() {
+    if (!this.editing || !this.held) return;
+    if ([this.held.thing, ...this.world.carried.map((c) => c.thing)].some((t) => t.spec.merchant)) return this.emit('toast', { text: '가게 주인은 치울 수 없어요', kind: 'warn' });
+    this.history.push(this.held.before);
+    this.held = null;
+    this.target = null;
+    this.world.carried = [];
+    this.emit('sfx', { name: 'clean' });
+    this.emit('change', undefined);
+  }
+
+  /** Something was changed since the decorate mode opened. */
+  get edited() { return this.editing && this.history.length > 0; }
+
+  /** The room as it stands, as a default setup. */
+  editLayout(): { specs: ThingSpec[]; start: StartRow[] } {
+    this.cancel();
+    const start = this.world.things.map((t): StartRow => t.def.id === t.spec.def
+      ? [t.si, t.x, t.y, t.z, t.flip, t.contents ?? null]
+      : [t.si, t.x, t.y, t.z, t.flip, t.contents ?? null, t.def.id]);
+    return { specs: structuredClone(this.room.specs), start };
+  }
+
+  /** What would make the room impossible to finish, in words for the admin. */
+  editProblems(): string[] {
+    const out: string[] = [];
+    const has = (f: (t: Thing) => boolean) => this.world.things.some(f);
+    if (this.room.shop && !has((t) => !!t.spec.merchant)) out.push('가게 주인이 없어요');
+    if (this.room.shop && !has((t) => this.world.isBin(t))) out.push('쓰레기통이 없어요 (청소 부탁에 필요해요)');
+    for (const r of this.room.rules) {
+      if (this.world.evaluate([r])[0].total === 0) continue;
+      if (r.kind === 'on' && !has((t) => t.spec.tags.includes(r.target!))) out.push(`"${r.title}"에 필요한 ${r.target}이 없어요`);
+      if (r.kind === 'bin' && !has((t) => this.world.isBin(t))) out.push('쓰레기통이 없어요');
+    }
+    return out;
   }
 }

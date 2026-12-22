@@ -1,9 +1,14 @@
 import type { Game } from './game';
 import type { Renderer } from './render';
 import type { Thing } from './core/types';
+import { toScreen } from './core/iso';
 
 const LONG_PRESS_MS = 650;
 const DRAG_PX = 10;
+/** how far beside a small thing a press still counts, in screen pixels */
+const REACH = { mouse: 6, touch: 14 };
+/** a held thing this close to the edge of the screen slides the view */
+const EDGE_PX = 40;
 
 /**
  * Turns mouse, touch, keyboard and the on-screen pad into game actions.
@@ -14,6 +19,7 @@ export class Input {
   private down: { x: number; y: number; t: number; thing: Thing | null; button: number; dragged: boolean; longFired: boolean } | null = null;
   private longTimer: number | undefined;
   private pinch: { d: number; cx: number; cy: number } | null = null;
+  private last: [number, number] | null = null;
   private cleaning: { thing: Thing; until: number } | null = null;
   onCleanProgress: (p: number | null, x: number, y: number) => void = () => {};
   /** off while another scene (the town) owns the screen */
@@ -31,6 +37,7 @@ export class Input {
       const rect = canvas.getBoundingClientRect();
       this.r.zoomBy(e.deltaY < 0 ? 1 : -1, e.clientX - rect.left, e.clientY - rect.top);
     }, { passive: false });
+    r.onEdgePan = () => { if (this.last && game.held) game.aimAtScreen(...r.toWorld(...this.last)); };
     window.addEventListener('keydown', (e) => this.key(e));
     window.addEventListener('keyup', (e) => { if (this.enabled && e.code === 'KeyE') this.stopClean(); });
   }
@@ -38,6 +45,15 @@ export class Input {
   private local(e: PointerEvent): [number, number] {
     const rect = this.canvas.getBoundingClientRect();
     return [e.clientX - rect.left, e.clientY - rect.top];
+  }
+
+  private under(e: PointerEvent, x: number, y: number, filter?: (t: Thing) => boolean) {
+    return this.r.thingNear(x, y, e.pointerType === 'mouse' ? REACH.mouse : REACH.touch, filter);
+  }
+
+  /** Can this thing be taken in hand by dragging it? */
+  private movable(t: Thing | null) {
+    return !!t && !t.spec.shell && (!t.spec.fixed || this.game.editing);
   }
 
   private pointerDown(e: PointerEvent) {
@@ -56,9 +72,9 @@ export class Input {
       this.game.cancel();
       return;
     }
-    const thing = this.game.held ? null : this.r.thingAt(x, y);
+    const thing = this.game.held ? null : this.under(e, x, y);
     this.down = { x, y, t: performance.now(), thing, button: e.button, dragged: false, longFired: false };
-    if (thing?.def.clean) this.startClean(thing, x, y);
+    if (thing?.def.clean && !this.game.editing) this.startClean(thing, x, y);
   }
 
   private pointerMove(e: PointerEvent) {
@@ -85,13 +101,10 @@ export class Input {
       d.dragged = true;
       if (this.cleaning) this.stopClean();
       window.clearTimeout(this.longTimer);
-      if (d.thing && !d.thing.spec.fixed && !this.game.held) this.game.use(d.thing);
-      else if (!d.thing && !this.game.held && e.pointerType !== 'mouse') {
-        // one-finger drag on empty floor pans the camera
-        d.thing = null;
-      }
+      if (this.movable(d.thing) && !this.game.held) this.game.use(d.thing);
     }
-    if (d && d.dragged && !this.game.held && e.pointerType !== 'mouse' && prev) {
+    // dragging the empty floor (finger or mouse) slides the view
+    if (d && d.dragged && !this.game.held && prev) {
       this.r.pan(x - prev.x, y - prev.y);
       return;
     }
@@ -99,15 +112,20 @@ export class Input {
     if (this.game.held) {
       this.game.aimAtScreen(wx, wy);
       this.r.setHover(null);
+      this.last = [x, y];
+      const W = this.canvas.clientWidth - this.r.insetRight, H = this.canvas.clientHeight;
+      const ex = x < EDGE_PX ? -1 : x > W - EDGE_PX ? 1 : 0, ey = y < EDGE_PX ? -1 : y > H - EDGE_PX ? 1 : 0;
+      this.r.edge = ex || ey ? { x: ex, y: ey } : null;
     } else if (e.pointerType === 'mouse') {
       if (this.game.mode === 'keys') this.game.mode = 'pointer';
-      const t = this.r.thingAt(x, y, (t) => !t.spec.fixed || !!t.spec.box || t.def.clean);
+      const t = this.under(e, x, y, (t) => this.movable(t) || !!t.spec.box || !!t.spec.merchant || t.def.clean);
       this.r.setHover(t?.uid ?? null);
       this.canvas.style.cursor = t ? 'pointer' : 'default';
     }
   }
 
   private pointerUp(e: PointerEvent, cancelled = false) {
+    this.r.edge = null;
     if (!this.enabled) { this.pointers.delete(e.pointerId); return; }
     this.pointers.delete(e.pointerId);
     if (this.pointers.size < 2) this.pinch = null;
@@ -128,7 +146,7 @@ export class Input {
       this.game.place();
       return;
     }
-    if (!d.dragged) this.game.use(this.r.thingAt(x, y));
+    if (!d.dragged) this.game.use(this.under(e, x, y));
   }
 
   private cancelPress() {
@@ -175,11 +193,12 @@ export class Input {
   /** Same actions the on-screen pad sends. */
   action(a: 'up' | 'down' | 'left' | 'right' | 'a' | 'b' | 'rotate' | 'interact' | 'interactUp' | 'level') {
     const g = this.game;
+    const move = (dx: number, dy: number) => { g.moveCursor(dx, dy); this.r.reveal(g.cursor.x, g.cursor.y, g.cursor.z); };
     switch (a) {
-      case 'up': return g.moveCursor(0, -1);
-      case 'down': return g.moveCursor(0, 1);
-      case 'left': return g.moveCursor(-1, 0);
-      case 'right': return g.moveCursor(1, 0);
+      case 'up': return move(0, -1);
+      case 'down': return move(0, 1);
+      case 'left': return move(-1, 0);
+      case 'right': return move(1, 0);
       case 'rotate': g.mode = 'keys'; return g.rotate();
       case 'level': return g.cycleLevel();
       case 'b': return g.cancel();
@@ -189,9 +208,10 @@ export class Input {
         return g.use(this.thingAtCursor());
       case 'interact': {
         g.mode = 'keys';
-        const t = this.thingAtCursor((t) => t.def.clean || !!t.spec.box);
+        if (g.editing) return;
+        const t = this.thingAtCursor((t) => t.def.clean || !!t.spec.box || !!t.spec.merchant);
         if (!t) return;
-        if (t.spec.box) return g.use(t);
+        if (t.spec.box || t.spec.merchant) return g.use(t);
         const [sx, sy] = this.cursorScreen();
         return this.startClean(t, sx, sy);
       }
@@ -200,8 +220,9 @@ export class Input {
   }
 
   private cursorScreen(): [number, number] {
-    const { x, y } = this.game.cursor;
-    const p = this.r.world.toGlobal({ x: (y - x) * 8, y: (x + y) * 4 - 18 });
+    const { x, y, z } = this.game.cursor;
+    const [wx, wy] = toScreen(x + 0.5, y + 0.5, z);
+    const p = this.r.world.toGlobal({ x: wx, y: wy });
     return [p.x, p.y];
   }
 
@@ -225,6 +246,7 @@ export class Input {
       Space: 'a', Enter: 'a', Escape: 'b', KeyR: 'rotate', KeyF: 'level', PageUp: 'level',
     };
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') { e.preventDefault(); this.game.undo(); return; }
+    if (this.game.editing && (e.code === 'Delete' || e.code === 'Backspace')) { e.preventDefault(); this.game.editRemove(); return; }
     if (e.code === 'KeyE') { if (!e.repeat) this.action('interact'); e.preventDefault(); return; }
     if (e.code === 'KeyW') return this.r.pan(0, 24);
     if (e.code === 'KeyS') return this.r.pan(0, -24);

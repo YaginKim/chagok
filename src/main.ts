@@ -5,7 +5,11 @@ import { Renderer } from './render';
 import { Input } from './input';
 import { UI } from './ui';
 import { Hud } from './hud';
-import { rooms } from './rooms';
+import { getRoom, hasRoom, setLayouts } from './rooms';
+import { allLayouts, loadShared } from './rooms/layouts';
+import { loadPack } from './pack';
+import { Merchant } from './merchant';
+import { Decorator } from './decor';
 import { WorldScene } from './world/worldScene';
 import { buildings, type BuildingSpec } from './world/town';
 import { loadGlobal, rewardFor, saveGlobal } from './world/state';
@@ -13,7 +17,7 @@ import { wareName } from './world/shops';
 import * as store from './save';
 import { Sound } from './audio/sound';
 import { loadBuiltIn, loadConfig } from './audio/config';
-import { Admin } from './admin';
+import { Admin, isAdmin } from './admin';
 import { setupTitle } from './title';
 import type { ItemDef } from './core/types';
 
@@ -40,12 +44,30 @@ async function boot() {
   const global = await loadGlobal();
 
   // ---------- rooms (one at a time; the game switches between them) ----------
-  const game = new Game(rooms['home-bedroom'], defs);
+  await loadShared();
+  /** The setups saved by the admin; ones that use packed items need the item pack first. */
+  const useLayouts = async () => {
+    const all = allLayouts();
+    if (Object.values(all).some((l) => l.specs?.some((s) => !defs[s.def]))) await loadPack(defs, ART).catch(() => {});
+    setLayouts(all, defs);
+  };
+  await useLayouts();
+  const game = new Game(getRoom('home-bedroom'), defs);
   const keyOf = (id: string) => `room:${id}`;
+  /** Take up this room's saved progress. False when it starts over (nothing saved, or the setup changed). */
   const restore = async () => {
     const saved = await store.load<SaveData>(keyOf(game.room.id));
-    if (saved?.version === 1) game.load(saved);
+    if (saved?.version !== 1) return false;
+    const back = game.load(saved);
+    if (!back) return true;
+    // the default setup changed: what the player had bought and placed goes back to the bag
+    global.inventory.push(...back);
+    saveGlobal(global);
+    store.save(keyOf(game.room.id), game.saveData());
+    if (back.length) returned = back.length;
+    return false;
   };
+  let returned = 0;
   await restore();
   const r = new Renderer(game);
   await r.init(app, defs, ART);
@@ -58,7 +80,7 @@ async function boot() {
   let scene: 'world' | 'room' = 'world';
   const pad = (a: string) => {
     // with a popup open, A presses the focused button and nothing else moves
-    if (hud.modalOpen) { if (a === 'a' || a === 'interact') (document.activeElement as HTMLElement | null)?.click(); return; }
+    if (hud.modalOpen) return hud.pad(a);
     if (scene === 'world') town.action(a);
     else input.action(a as Parameters<Input['action']>[0]);
   };
@@ -66,8 +88,9 @@ async function boot() {
     game.reset();
     store.clear(keyOf(game.room.id));
     r.fit();
-  }, pad);
+  }, pad, (...q) => hud.ask(...q));
   const hud = new Hud(global, (t, k) => ui.toast(t, k));
+  const merchant = new Merchant(game, r, hud, global, (t, k) => ui.toast(t, k), (n) => sound.sfx(n));
 
   // ---------- sound ----------
   const sound = new Sound();
@@ -75,7 +98,9 @@ async function boot() {
   sound.setCatalog(builtIn, await loadConfig(builtIn));
   hud.sfx = (n) => sound.sfx(n);
   game.on('sfx', ({ name }) => sound.sfx(name));
-  new Admin(sound, builtIn, (t, k) => ui.toast(t, k));
+  const paintAdmin = () => document.body.classList.toggle('is-admin', isAdmin());
+  paintAdmin();
+  new Admin(sound, builtIn, (t, k) => ui.toast(t, k), paintAdmin);
   bindSoundSettings(sound);
   bindFullscreen();
 
@@ -95,9 +120,9 @@ async function boot() {
     hud.setNear(town.near);
   };
 
-  const goRoom = (b: BuildingSpec) => {
+  const goRoom = (b: BuildingSpec, door = true) => {
     inside = b;
-    sound.sfx('door');
+    if (door) sound.sfx('door');
     sound.play('room');
     scene = 'room';
     town.hide();
@@ -106,26 +131,61 @@ async function boot() {
     hud.setScene('room', `${game.room.place} · ${game.room.title}`);
     r.fit();
     ui.render();
+    hud.updateMoney();
+    if (returned) ui.toast(`이곳의 기본 배치가 새로워졌어요. 놓아 둔 산 물건 ${returned}개는 보관함에 넣어 두었어요.`, 'info');
+    returned = 0;
   };
 
   let switching = false;
   const openRoom = async (b: BuildingSpec, id: string) => {
-    if (switching || !rooms[id]) return;
+    if (switching || !hasRoom(id)) return;
     if (game.room.id !== id) {
       switching = true;
       try {
-        game.setRoom(rooms[id]);
-        await restore();
+        game.setRoom(getRoom(id));
+        merchant.enter(await restore());
         await r.useRoom();
       } finally { switching = false; }
     }
     goRoom(b);
   };
 
+  // ---------- decorate mode (admin) ----------
+  const editRoom = async (original = false) => {
+    if (switching) return;
+    switching = true;
+    try {
+      await loadPack(defs, ART);
+      if (game.held) game.cancel();
+      game.setRoom(getRoom(game.room.id, original), true);
+      await r.useRoom();
+      decor.open();
+      ui.render();
+    } catch {
+      ui.toast('물건 그림을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.', 'warn');
+    } finally { switching = false; }
+  };
+  const decor = new Decorator({
+    game, r, defs, art: ART, toast: (t, k) => ui.toast(t, k), ask: (...q) => hud.ask(...q),
+    reopen: async (mode) => {
+      if (mode === 'original') return editRoom(true);
+      switching = true;
+      try {
+        await useLayouts();
+        game.setRoom(getRoom(game.room.id));
+        merchant.enter(await restore());
+        await r.useRoom();
+        decor.close();
+        goRoom(inside, false);
+      } finally { switching = false; }
+    },
+  });
+  document.getElementById('btn-decorate')!.onclick = () => { if (isAdmin()) void editRoom(); };
+
   const enter = (b: BuildingSpec) => {
     if (b.kind === 'room' && b.room) return void openRoom(b, b.room);
     if (b.kind === 'rooms') return hud.openRooms(b);
-    if (b.kind === 'shop' && b.shop) return hud.openShop(b.shop);
+    if (b.kind === 'shop' && b.shop) return void openRoom(b, `shop-${b.shop}`);
     hud.showSoon(b.name);
   };
 
@@ -147,6 +207,7 @@ async function boot() {
   game.on('save', (d) => store.save(keyOf(d.room), d));
   game.on('bag', ({ def }) => hud.addToBag(def));
   game.on('clear', ({ stars }) => {
+    if (game.room.shop) return merchant.onDone();
     const el = document.getElementById('clear-reward')!;
     if (!global.rewarded[game.room.id]) {
       const coins = rewardFor(stars);
@@ -168,7 +229,7 @@ async function boot() {
     goWorld();
     town.show(global.player);
   });
-  if (import.meta.env.DEV) Object.assign(window, { __game: game, __render: r, __town: town, __global: global, __sound: sound });
+  if (import.meta.env.DEV) Object.assign(window, { __game: game, __render: r, __town: town, __global: global, __sound: sound, __hud: hud });
   loading.remove();
 }
 
@@ -193,9 +254,7 @@ function bindFullscreen() {
   const doc = document as FsDoc;
   const isFull = () => !!(doc.fullscreenElement || doc.webkitFullscreenElement);
   const paint = () => {
-    btn.textContent = isFull() ? '🗗' : '⛶';
-    btn.title = isFull() ? '창 모드로' : '전체 화면으로';
-    btn.setAttribute('aria-label', btn.title);
+    btn.textContent = isFull() ? '작게보기' : '전체화면';
   };
   btn.onclick = async () => {
     try {

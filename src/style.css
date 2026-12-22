@@ -75,21 +75,31 @@ button { font-family: var(--title); color: var(--ink); cursor: pointer; }
 
 /* ---------- held item ---------- */
 #held {
-  position: fixed; left: 50%; bottom: 18px; transform: translate(-50%, 140%);
+  position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); width: fit-content; margin: 0 auto; transform: translateY(140%);
   background: var(--paper); border: 2px solid var(--line); border-radius: 12px; padding: 6px 16px; text-align: center;
-  box-shadow: 0 3px 0 rgba(0,0,0,.3); transition: transform .18s, opacity .18s; pointer-events: none; max-width: 92vw; opacity: 0;
+  box-shadow: 0 3px 0 rgba(0,0,0,.3); transition: transform .18s, opacity .18s, background .15s, border-color .15s, box-shadow .15s; opacity: 0;
+  /* clicks go through it to the room; only the store button takes them */
+  pointer-events: none;
 }
-#held.show { transform: translate(-50%, 0); opacity: 1; }
+#held.show { transform: none; opacity: 1; }
+#held-name, #held-help { transition: opacity .15s; }
+/* the held thing is behind the card: show the room, keep only the store button */
+#held.away { background: transparent; border-color: transparent; box-shadow: none; }
+#held.away #held-name, #held.away #held-help { opacity: 0; }
 #held-name { font-family: var(--title); font-size: 18px; }
 #held-help { font-size: 12px; opacity: .8; }
-body.pad-on #held { bottom: 200px; }
+/* with the pad on, the card sits between the arrows (172px) and the buttons (228px) */
+body.pad-on #held { left: 200px; right: 256px; bottom: calc(16px + env(safe-area-inset-bottom)); }
+@media (max-width: 760px) { body.pad-on #held { left: 172px; right: 220px; } }
+/* no room between them on a phone held upright: just above the pad */
+@media (max-width: 640px) { body.pad-on #held { left: 12px; right: 12px; bottom: calc(172px + env(safe-area-inset-bottom)); } }
 
 /* ---------- toast ---------- */
 #toast {
   position: fixed; left: 50%; top: 80px; transform: translate(-50%, -20px); opacity: 0;
   max-width: min(560px, 90vw); padding: 10px 18px; border-radius: 12px; text-align: center;
   background: var(--paper); border: 2px solid var(--line); font-size: 15px; box-shadow: 0 3px 0 rgba(0,0,0,.3);
-  transition: opacity .2s, transform .2s; pointer-events: none; z-index: 5;
+  transition: opacity .2s, transform .2s; pointer-events: none; z-index: 14;
 }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 #toast.good { border-color: var(--good); background: #eef8e8; }
@@ -192,7 +202,7 @@ body.pad-on #near-prompt { bottom: 210px; }
 body.pad-on #world-help { display: none; }
 
 #btn-store { margin-top: 6px; pointer-events: auto; border: 2px solid var(--line); border-radius: 8px; background: #fff; padding: 3px 12px; font-size: 13px; }
-#held { pointer-events: auto; }
+#held:not(.show) #btn-store { pointer-events: none; }
 #clear-reward { font-family: var(--title); color: var(--good); margin: -8px 0 14px; min-height: 1em; }
 
 /* ---------- shop and bag panels ---------- */
@@ -263,8 +273,8 @@ body.scene-world .room-only { display: none !important; }
 
 /* ---------- fullscreen button ---------- */
 #btn-fullscreen {
-  position: fixed; right: 12px; bottom: 12px; width: 44px; height: 44px; z-index: 7;
-  border: 2px solid var(--line); border-radius: 10px; background: var(--paper); font-size: 22px; line-height: 1;
+  position: fixed; right: 12px; bottom: 12px; height: 44px; padding: 0 16px; z-index: 7; white-space: nowrap;
+  border: 2px solid var(--line); border-radius: 10px; background: #ffe2a8; font-family: var(--title); font-size: 18px; line-height: 1;
   box-shadow: 0 3px 0 rgba(0,0,0,.3);
 }
 body.pad-on #btn-fullscreen { bottom: auto; top: 74px; right: auto; left: 12px; }
@@ -386,3 +396,110 @@ body.scene-world .actions .level, body.scene-world .actions .rotate { display: n
 #btn-sound-on { position: absolute; }
 .cloud { z-index: 0; }
 #dust-layer { z-index: 3; }
+
+/* ---------- shops: merchant, request, reward ---------- */
+body.no-rules #rules, body.no-rules #btn-rules, body.no-rules #btn-hint, body.no-rules #moves { display: none !important; }
+body.in-shop #btn-reset { display: none; }
+#room-status { white-space: nowrap; }
+body.no-rules #room-status { font-size: 12px; }
+#talk-bubble {
+  position: fixed; left: 0; top: 0; z-index: 3; height: 40px; padding: 0 14px; white-space: nowrap;
+  border: 2px solid var(--line); border-radius: 14px; background: #ffe2a8; font-size: 17px; box-shadow: 0 3px 0 rgba(0,0,0,.3);
+}
+#talk-bubble[hidden] { display: none; }
+#talk, #ask { position: fixed; inset: 0; display: none; place-items: center; background: rgba(30, 22, 34, .45); z-index: 11; }
+#ask { z-index: 13; }
+#talk.open, #ask.open { display: grid; animation: fade .2s; }
+#talk .card, #ask .card { background: var(--paper); border: 3px solid var(--line); border-radius: 16px; box-shadow: 0 8px 0 rgba(0,0,0,.25); max-height: calc(100vh - 24px); overflow-y: auto; }
+#talk .card { width: min(620px, calc(100vw - 24px)); padding: 18px; display: flex; gap: 18px; align-items: flex-start; }
+.talk-face { flex: none; width: 132px; min-height: 168px; display: grid; place-items: center; background: #f2dfc0; border-radius: 12px; }
+.talk-face img { image-rendering: pixelated; height: 148px; max-width: 124px; object-fit: contain; }
+.talk-body { flex: 1; min-width: 0; }
+#talk h2, #ask h2 { margin: 0 0 6px; font-family: var(--title); font-weight: normal; font-size: 24px; }
+#talk-line { margin: 0 0 12px; font-size: 17px; line-height: 1.6; word-break: keep-all; }
+.talk-quest { display: grid; gap: 2px; padding: 10px 14px; margin-bottom: 14px; background: #fff; border: 2px dashed var(--accent); border-radius: 12px; font-size: 16px; }
+.talk-quest b { font-family: var(--title); font-weight: normal; font-size: 18px; }
+#talk-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+#talk-items:not(:empty) { margin-bottom: 14px; }
+#talk-items > div { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; background: #fff; border-radius: 10px; font-size: 12px; text-align: center; }
+#talk-items .pic { height: 50px; display: grid; place-items: center; }
+#talk-items img { image-rendering: pixelated; }
+#talk-buttons, .ask-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+#talk-buttons button, .ask-buttons button { height: 46px; padding: 0 18px; border: 2px solid var(--line); border-radius: 10px; background: #fff; font-size: 18px; }
+#talk-buttons .main, #ask-yes { background: var(--accent); }
+#ask .card { width: min(420px, calc(100vw - 24px)); padding: 20px; }
+#ask p { margin: 0 0 16px; line-height: 1.6; white-space: pre-line; word-break: keep-all; }
+.ask-buttons { justify-content: flex-end; }
+#shop-sale { color: #b3541e; font-family: var(--title); }
+#shop-sale:empty { display: none; }
+.ware .buy s { opacity: .55; font-size: 13px; }
+.panel button:focus-visible, #talk button:focus-visible, #ask button:focus-visible, #decor button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+@media (max-width: 560px) {
+  #talk .card { flex-direction: column; align-items: stretch; gap: 10px; }
+  .talk-face { width: 100%; min-height: 0; padding: 6px 0; }
+  .talk-face img { height: 96px; }
+}
+
+/* ---------- decorate mode (admin) ---------- */
+#btn-decorate { display: none !important; }
+body.is-admin.scene-room:not(.editing) #btn-decorate { display: flex !important; background: #ffe2a8 !important; }
+#btn-remove { margin-top: 6px; pointer-events: auto; border: 2px solid var(--warn); border-radius: 8px; background: #fff; color: var(--warn); padding: 5px 16px; font-size: 15px; }
+#held:not(.show) #btn-remove { pointer-events: none; }
+#decor { display: none; }
+body.editing #btn-exit, body.editing #btn-bag, body.editing #money-box, body.editing #btn-reset { display: none; }
+body.editing #decor {
+  position: fixed; top: 74px; right: 10px; bottom: 10px; width: 320px; z-index: 6; display: flex; flex-direction: column; gap: 8px; padding: 10px;
+  background: var(--paper); border: 2px solid var(--line); border-radius: 12px; box-shadow: 0 3px 0 rgba(0,0,0,.3);
+}
+#decor header { display: flex; align-items: center; }
+#decor h3 { flex: 1; margin: 0; font-family: var(--title); font-weight: normal; font-size: 19px; }
+#decor-fold { width: 40px; height: 34px; border: 2px solid var(--line); border-radius: 8px; background: #fff; font-size: 16px; }
+#decor-search { height: 40px; padding: 0 12px; border: 2px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font: 16px var(--ui); }
+#decor-groups { display: flex; flex-wrap: wrap; gap: 5px; max-height: 134px; overflow-y: auto; }
+#decor-groups button { height: 30px; padding: 0 10px; border: 2px solid var(--soft); border-radius: 15px; background: #fff; font-size: 14px; }
+#decor-groups button.on { background: var(--accent); border-color: var(--line); }
+#decor-list { flex: 1; min-height: 0; padding: 2px; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); grid-auto-rows: max-content; gap: 6px; }
+#decor-list button { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border: 2px solid var(--soft); border-radius: 10px; background: #fff; font: 12px var(--ui); color: var(--ink); }
+#decor-list button:hover { border-color: var(--accent); }
+#decor-list .pic { height: 74px; display: grid; place-items: center; }
+#decor-list img, #decor-list .cut { display: block; image-rendering: pixelated; }
+#decor-list p { grid-column: 1 / -1; margin: 12px 0; text-align: center; }
+#decor footer { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#decor footer button { height: 40px; border: 2px solid var(--line); border-radius: 10px; background: #fff; font-size: 15px; }
+#decor footer .main { background: var(--accent); }
+#decor footer button:disabled { opacity: .5; }
+body.editing.decor-folded #decor { bottom: auto; }
+body.editing.decor-folded #decor > :not(header) { display: none; }
+body.editing #btn-fullscreen { right: 342px; }
+body.editing.pad-on #btn-fullscreen { right: auto; }
+body.editing #held { right: 344px; }
+body.editing.pad-on #pad { right: 346px; }
+body.editing.pad-on #held { right: 590px; min-width: 180px; }
+@media (max-width: 900px) {
+  /* no room for list and room side by side: the list steps aside while something is in hand */
+  body.editing #decor { width: min(320px, calc(100vw - 20px)); }
+  body.editing.holding #decor { display: none; }
+  body.editing #held { right: 12px; }
+  body.editing.pad-on #pad { right: 16px; }
+  body.editing.pad-on:not(.decor-folded):not(.holding) #pad { display: none; }
+  body.editing.pad-on #held { left: 12px; right: 12px; bottom: calc(172px + env(safe-area-inset-bottom)); }
+}
+
+/* with a popup open the pad works the popup, so it must lie on top; on small screens it would cover it */
+body:has(#talk.open, #ask.open, #rooms.open, #soon.open, .panel.open) #pad { z-index: 14; }
+@media (max-width: 900px), (max-height: 600px) {
+  body:has(#talk.open, #ask.open, #rooms.open, #soon.open, .panel.open) #pad { display: none; }
+}@media (max-width: 900px) { body.editing #btn-fullscreen { display: none; } }
+@media (max-width: 480px) {
+  #logo { display: none; }
+  /* two rows: where you are and your money, then the buttons */
+  #topbar { gap: 6px; flex-wrap: wrap; }
+  #topbar nav { gap: 4px; width: 100%; justify-content: flex-end; }
+  #room { flex: 1; min-width: 0; padding: 4px 8px; }
+  #rules, #settings, body.editing #decor { top: 116px; }
+  body.pad-on #btn-fullscreen { top: 116px; }
+  #room-name { font-size: 15px; }
+  #room-name, #room-status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #topbar nav button { min-width: 38px; }
+  #money-box { padding: 6px 8px; font-size: 15px; }
+}
